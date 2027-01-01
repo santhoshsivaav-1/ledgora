@@ -32,9 +32,19 @@ const sessions = new Map<
 >();
 export const forgetSessions = () => sessions.clear();
 
+// Key on the session token (or authorization header) only, so unrelated cookies cannot bypass or bloat the cache.
+function sessionCacheKey(c: Context): string {
+  const cookie = c.req.header('cookie') ?? '';
+  const m = cookie.match(/(?:^|;\s*)(?:__Secure-)?better-auth\.session_token=([^;]+)/);
+  if (m) return `tok:${m[1]}`;
+  const authHeader = c.req.header('authorization');
+  if (authHeader) return `auth:${authHeader}`;
+  return '';
+}
+
 /** First link of the chain (change 2.7): the request must carry a valid session cookie. */
 export async function requireSession(c: Context, auth: Auth, env: AppEnv): Promise<AuthContext> {
-  const key = c.req.header('cookie') ?? c.req.header('authorization') ?? '';
+  const key = sessionCacheKey(c);
   const hit = key ? sessions.get(key) : undefined;
   let found: Awaited<ReturnType<Auth['api']['getSession']>>;
   if (hit && Date.now() - hit.at < env.AUTH_CACHE_MS) found = hit.found;

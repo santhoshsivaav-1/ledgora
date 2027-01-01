@@ -451,6 +451,7 @@ export function godownsModule({ route }: Registrar) {
         throw new AppError('bad_request', 'Choose two different godowns');
       const from = await godownById(tx, body.fromGodownId, 'Godown');
       await godownById(tx, body.toGodownId, 'Godown');
+      const itemIds = [...new Set(body.lines.map((l) => l.itemId))];
       const names = await tx
         .select({
           id: items.id,
@@ -459,12 +460,8 @@ export function godownsModule({ route }: Registrar) {
           extra: items.extra,
         })
         .from(items)
-        .where(
-          and(
-            sql`${items.id} in ${[...new Set(body.lines.map((l) => l.itemId))]}`,
-            isNull(items.deletedAt),
-          ),
-        );
+        .where(and(inArray(items.id, itemIds), isNull(items.deletedAt)))
+        .for('update');
       for (const l of body.lines) {
         const item = names.find((r) => r.id === l.itemId);
         if (!item) throw notFound('Item');
@@ -834,34 +831,31 @@ export function godownsModule({ route }: Registrar) {
         after: { number, quantity: body.quantity, unitCost },
       });
       // The books: one voucher at the components' cost (Dr Stock / Cr Stock), so the register and the ledger agree.
+      // Let posting errors propagate so stock and ledger always commit or roll back atomically.
       const businessId = await defaultBusinessId(tx);
       if (businessId && (await ledgerEnabled(tx, businessId))) {
-        try {
-          await repost(tx, orgId, {
-            businessId,
-            refType: 'manufacture_run',
-            refId: run!.id,
-            postings: postJournal({
-              id: run!.id,
-              date: body.runDate,
-              narration: `${number} · Made ${body.quantity} ${item.name}`,
-              rows: [
-                {
-                  account: ACC.STOCK,
-                  debit: Math.round(unitCost * body.quantity * 100) / 100,
-                  narration: `${number}: finished goods into ${g?.name ?? 'stock'}`,
-                },
-                {
-                  account: ACC.STOCK,
-                  credit: Math.round(unitCost * body.quantity * 100) / 100,
-                  narration: `${number}: components consumed`,
-                },
-              ],
-            }),
-          });
-        } catch {
-          /* a missing account or a posting refusal must not lose the run; the register stays the source of truth */
-        }
+        await repost(tx, orgId, {
+          businessId,
+          refType: 'manufacture_run',
+          refId: run!.id,
+          postings: postJournal({
+            id: run!.id,
+            date: body.runDate,
+            narration: `${number} · Made ${body.quantity} ${item.name}`,
+            rows: [
+              {
+                account: ACC.STOCK,
+                debit: Math.round(unitCost * body.quantity * 100) / 100,
+                narration: `${number}: finished goods into ${g?.name ?? 'stock'}`,
+              },
+              {
+                account: ACC.STOCK,
+                credit: Math.round(unitCost * body.quantity * 100) / 100,
+                narration: `${number}: components consumed`,
+              },
+            ],
+          }),
+        });
       }
       return { success: true as const, id: run!.id, number, unitCost };
     },

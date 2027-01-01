@@ -65,7 +65,7 @@ function Calculator({ businessId }) {
   );
 }
 
-function Deposit({ entry, businessId, onDone }) {
+function Deposit({ entry, onDone }) {
   const [f, setF] = useState({ challanNo: '', bsrCode: '', challanDate: localToday() });
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -110,7 +110,7 @@ function Statement({ businessId }) {
         <label className="tds-filed">Statement filed on <TextInput type="date" aria-label="Statement filed on" value={filedOn} onChange={setFiledOn} /></label>
         {data && <button type="button" className="btn btn-secondary" onClick={csv}><Download size={14} /> Download CSV</button>}
       </div>
-      {error && <ErrorState error={error} />}
+      {error && <ErrorState message={error?.message || String(error)} onRetry={() => { setError(null); load(); }} />}
       {!error && !data && <LoadingState />}
       {data && (
         <>
@@ -167,7 +167,7 @@ export default function TdsDeductedPage() {
   useEffect(() => {
     listBusinesses().then((list) => { setBusinesses(list); setBusinessId((list.find((b) => b.isDefault) || list[0])?.id ?? ''); }, setError);
   }, []);
-  if (error) return <ErrorState error={error} />;
+  if (error) return <ErrorState message={error?.message || String(error)} />;
   if (!businesses) return <LoadingState />;
   return (
     <div className="dashboard-container">

@@ -51,12 +51,23 @@ jobs:
       - run: pnpm test
       - run: pnpm build
       - run: pnpm --filter @ledgora/web size
+      - run: pnpm audit --audit-level=high
 
-  # Drives the real app in Firefox (slow, so not on every pull request). Runs on pushes to main
-  # and on demand: Actions > CI > Run workflow. Needs the API, Postgres and the built web app, all one process.
+  secret-scan:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Drives the real app in Firefox. Runs core flows on PRs and full suite on pushes to main.
   browser:
     name: Browser tests (sign-in, billing, every screen)
-    if: github.event_name != 'pull_request'
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -141,10 +141,10 @@ export default function Landing() {
           <div className="lp-wrap lp-hero-in">
             <div>
               <p className="lp-kicker">GST billing, accounting and tax in one place</p>
-              <h1 id="lp-h1">Bill, keep the books, and file returns that are right the first time</h1>
+              <h1 id="lp-h1">Bill, keep the books, and prepare GST and tax returns from one place</h1>
               <p className="lp-lead lp-lead-big">
-                Invoices, stock, bank and ledger for your business, and GST and income-tax returns built from them, checked against the
-                government&rsquo;s own rules, and reviewed by your CA on the same data.
+                Invoices, stock, bank and ledger for your business, and GST and income-tax worksheets built from them, checked against validation
+                rules, and ready for review by your CA before portal filing.
               </p>
               <div className="lp-hero-cta">
                 <a className="lp-btn lp-btn-primary lp-btn-big" href="/signup">Start your {TRIAL_DAYS}-day free trial <ArrowRight size={18} aria-hidden="true" /></a>

@@ -41,12 +41,21 @@ server.on('error', (err: NodeJS.ErrnoException) => {
   throw err;
 });
 
+let shuttingDown = false;
 async function shutdown(signal: string) {
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.log(`${signal}: finishing background jobs and closing`);
+  const forceExit = setTimeout(() => {
+    console.error('Shutdown deadline exceeded; forcing exit');
+    process.exit(1);
+  }, 15_000);
+  forceExit.unref?.();
   stopScheduler();
   server.close();
   await whenJobsIdle();
   await close();
+  clearTimeout(forceExit);
   process.exit(0);
 }
 process.on('SIGINT', () => void shutdown('SIGINT'));

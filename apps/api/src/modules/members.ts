@@ -16,6 +16,7 @@ import {
 import { audit } from '../audit.ts';
 import { roleExists } from './roles.ts';
 import { FREE_SEAT_ROLE, planOf, usageOf } from '../middleware/feature.ts';
+import { forgetSessions } from '../middleware/session.ts';
 import { AppError, notFound } from '../errors.ts';
 import type { Registrar } from '../http.ts';
 import { sendMail, sendSms } from '../mail/index.ts';
@@ -128,6 +129,8 @@ export function membersModule({ route, documented: _d }: Registrar) {
         before: { role: target.role },
         after: { memberId: target.id, ...body },
       });
+      // Role or business-scope change: drop cached sessions/members so the new permissions apply on the very next request.
+      forgetSessions();
       return { ok: true };
     },
   });
@@ -158,11 +161,13 @@ export function membersModule({ route, documented: _d }: Registrar) {
       }
       await tx.delete(memberBusinesses).where(eq(memberBusinesses.memberId, target.id));
       await deps.db.delete(member).where(eq(member.id, target.id));
-      // Sessions that were working in this organization fall back to "no active organization".
+      // Sessions working in this organization drop activeOrganizationId (falling back to the user's own workspace);
+      // cached sessions are cleared so the removed org is refused immediately.
       await deps.db
         .update(session)
         .set({ activeOrganizationId: null })
         .where(and(eq(session.userId, target.userId), eq(session.activeOrganizationId, orgId)));
+      forgetSessions();
       await audit(tx, orgId, 'member.remove', 'member', null, {
         before: { memberId: target.id, role: target.role },
       });

@@ -165,7 +165,7 @@ export function Taxpayer({ businessId }) {
         by their last four digits.
       </p>
       {form.bankAccounts.map((b, i) => (
-        <div key={b.id ?? i} style={GRID} style={{ marginBottom: 8 }}>
+        <div key={b.id ?? i} style={{ ...GRID, marginBottom: 8 }}>
           <Field label="IFSC">
             <TextInput
               value={b.ifsc}
@@ -553,7 +553,7 @@ export function TaxPayments({ businessId, fy }) {
             </tbody>
           </table>
         )}
-        <div style={GRID} style={{ marginTop: 12 }}>
+        <div style={{ ...GRID, marginTop: 12 }}>
           <Field label="BSR code (7)">
             <TextInput
               value={f.bsr}
@@ -856,7 +856,7 @@ export default function Itr4Page() {
   useEffect(() => {
     if (businessId) incomeTaxCalendar(businessId, fy).then(setCal, () => setCal(null));
   }, [businessId, fy]);
-  if (error) return <ErrorState error={error} />;
+  if (error) return <ErrorState message={error?.message || String(error)} />;
   if (!businesses) return <LoadingState />;
   const y = Number(fy.slice(0, 4));
   return (

@@ -90,9 +90,11 @@ export default function LoginScreen({ onSignedIn, initialMode }) {
     if (f.password.length < 8) throw new ApiError('Use a password of at least 8 characters.');
     if (!f.agree) throw new ApiError('Please accept the terms and the privacy policy to create an account.');
     rememberConsent();
-    await signUpEmail({ name: f.name.trim() || f.email.split('@')[0], email: f.email.trim(), password: f.password });
-    // E-mail confirmation is off: sign-up starts a session, so go straight on (the app opens onboarding).
-    goHome();
+    const r = await signUpEmail({ name: f.name.trim() || f.email.split('@')[0], email: f.email.trim(), password: f.password });
+    // When e-mail verification is required, Better Auth returns no session token: show "Check your e-mail".
+    if (r?.token) { goHome(); return; }
+    setNotice('');
+    go('check-mail');
   }); };
 
   const resend = () => run(async () => { await resendVerification(f.email.trim()); setNotice('We sent the link again.'); });

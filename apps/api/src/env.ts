@@ -79,8 +79,9 @@ const schema = z.object({
   S3_BUCKET: z.string().optional(),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
-  /** Without S3 settings the API stores files on disk here (development only). */
+  /** Without S3 settings the API stores files on disk here (development only, unless ALLOW_LOCAL_FILES=true). */
   LOCAL_FILES_DIR: z.string().default('.local-files'),
+  ALLOW_LOCAL_FILES: bool.default(false),
   FILE_SIGNING_SECRET: z.string().min(16).default('dev-only-signing-secret-change-me'),
   /** How many milliseconds a session and a member's role are remembered between calls (0 = look them up every time). */
   AUTH_CACHE_MS: z.coerce.number().int().min(0).max(60_000).default(10_000),
@@ -118,6 +119,17 @@ export function loadEnv(source: Record<string, string | undefined> = process.env
       );
     if (env.FILE_SIGNING_SECRET.startsWith('dev-only')) {
       throw new Error('Invalid environment:\n  FILE_SIGNING_SECRET must be set in production');
+    }
+    const hasS3 = !!(env.S3_BUCKET && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY);
+    if (!hasS3 && !env.ALLOW_LOCAL_FILES) {
+      console.warn(
+        '[env] S3_* storage is not configured in production; falling back to local disk (ephemeral across deploys). Set S3_* or ALLOW_LOCAL_FILES=true explicitly.',
+      );
+    }
+    if (!env.BACKUP_ENCRYPTION_KEY) {
+      console.warn(
+        '[env] BACKUP_ENCRYPTION_KEY is not set; scheduled backups share AUTH_SECRET and rotating AUTH_SECRET will break decryption.',
+      );
     }
   }
   return env;

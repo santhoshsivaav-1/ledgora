@@ -76,7 +76,11 @@ export function createRateLimiter(env: AppEnv, now: () => number = Date.now) {
         else if (++cur.count > b.max) return Math.ceil((cur.resetAt - t) / 1000);
         // The first bucket that matches is the strictest; a request counts against every bucket that matches it.
       }
-      if (hits.size > 10_000) for (const [k, v] of hits) if (v.resetAt <= t) hits.delete(k);
+      if (hits.size > 10_000) {
+        for (const [k, v] of hits) if (v.resetAt <= t) hits.delete(k);
+        // Hard cap against key-flooding within one window.
+        if (hits.size > 50_000) hits.clear();
+      }
       return 0;
     },
   };
@@ -110,12 +114,23 @@ const csrf = (env: AppEnv): MiddlewareHandler => {
   const allowed = new Set(allowedOrigins(env));
   return async (c, next) => {
     const m = c.req.method;
-    if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS' || !c.req.header('cookie')) return next();
+    if (
+      m === 'GET' ||
+      m === 'HEAD' ||
+      m === 'OPTIONS' ||
+      !c.req.header('cookie') ||
+      c.req.path === '/v1/billing/webhook'
+    )
+      return next();
     const origin = c.req.header('origin') ?? safeOrigin(c.req.header('referer'));
+    const fetchSite = c.req.header('sec-fetch-site');
     if (origin && !allowed.has(origin))
       throw new AppError('forbidden', 'This request came from an origin that is not allowed');
-    if (!origin && c.req.header('sec-fetch-site') === 'cross-site')
+    if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none')
       throw new AppError('forbidden', 'Cross-site request blocked');
+    // Fail closed in production when a cookie-bearing mutation omits Origin, Referer, and Sec-Fetch-Site.
+    if (!origin && !fetchSite && env.NODE_ENV === 'production')
+      throw new AppError('forbidden', 'Missing origin header for cookie-authenticated request');
     return next();
   };
 };
@@ -192,7 +207,7 @@ export function applySecurity(app: Hono, env: AppEnv) {
     cors({
       origin: (o) => (origins.includes(o) ? o : null),
       credentials: true,
-      allowHeaders: ['content-type', 'x-org-id'],
+      allowHeaders: ['content-type', 'x-org-id', 'idempotency-key'],
       allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       maxAge: 600,
     }),

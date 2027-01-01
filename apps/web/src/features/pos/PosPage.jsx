@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Maximize2, Plus, Printer, Settings, X } from 'lucide-react';
+import { ArrowLeft, Maximize2, Plus, Printer, Settings, X } from 'lucide-react';
 import {
   BUILTIN_UNITS, PosError, cartAdd, cartUpdate, cashSuggestions, maxRedeemable, parseQtyPrefix, posTotals, settleTender,
 } from '@ledgora/tax-engine';
@@ -68,7 +68,7 @@ function QtyInput({ value, onCommit }) {
   );
 }
 
-export default function PosPage() {
+export default function PosPage({ onExit }) {
   const [ctx, setCtx] = useState(null); // { biz, settings, banks }
   const [error, setError] = useState(null);
   const [held, setHeld] = useState({ bills: [blankBill()], active: 0 });
@@ -333,6 +333,11 @@ export default function PosPage() {
   return (
     <div className="pos" aria-label="Point of sale">
       <div className="pos-tabs" role="tablist" aria-label="Bills">
+        {onExit && (
+          <button type="button" className="btn btn-secondary pos-exit-btn" onClick={onExit} aria-label="Exit POS" title="Back to app">
+            <ArrowLeft size={14} /> Exit
+          </button>
+        )}
         {bills.map((b, i) => (
           <span key={b.id} role="tab" tabIndex={0} aria-selected={i === active} className="pos-tab" onClick={() => setHeld((h) => ({ ...h, active: i }))}
             onKeyDown={(e) => e.key === 'Enter' && setHeld((h) => ({ ...h, active: i }))}>

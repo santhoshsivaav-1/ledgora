@@ -33,13 +33,16 @@ const keep = (item: OutboxItem, env: AppEnv) => {
 /** Addresses we invent for phone-only accounts can not receive mail. */
 export const isRealEmail = (email: string) => !email.endsWith('.invalid');
 
+export interface MailResult {
+  ok: boolean;
+  error?: string;
+}
+
 /**
- * Sends an e-mail: Resend when RESEND_API_KEY is set, else SMTP_URL (Mailpit in development), else only the dev outbox.
- * A delivery failure is logged, never thrown: a broken mail provider must not break sign-up.
+ * Sends an e-mail and returns whether delivery succeeded (for schedulers/outbox retry).
  */
-export async function sendMail(env: AppEnv, msg: Message) {
-  if (!isRealEmail(msg.to)) return;
-  // The dev outbox keeps the attachment's name and size, not its bytes.
+export async function sendMailResult(env: AppEnv, msg: Message): Promise<MailResult> {
+  if (!isRealEmail(msg.to)) return { ok: true };
   const shown = msg.attachments?.length
     ? {
         ...msg,
@@ -54,6 +57,7 @@ export async function sendMail(env: AppEnv, msg: Message) {
     if (env.RESEND_API_KEY) {
       const res = await fetch('https://api.resend.com/emails', {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           authorization: `Bearer ${env.RESEND_API_KEY}`,
           'content-type': 'application/json',
@@ -74,15 +78,30 @@ export async function sendMail(env: AppEnv, msg: Message) {
             : {}),
         }),
       });
-      if (!res.ok) console.error('[mail] Resend refused the message', res.status, await res.text());
+      if (!res.ok) {
+        const errText = await res.text();
+        console.error('[mail] Resend refused the message', res.status, errText);
+        return { ok: false, error: `Resend HTTP ${res.status}` };
+      }
     } else if (env.SMTP_URL && env.NODE_ENV !== 'test') {
       await nodemailer.createTransport(env.SMTP_URL).sendMail({ from: env.MAIL_FROM, ...msg });
     } else if (env.NODE_ENV === 'development') {
       console.log(`[mail] to ${msg.to}: ${msg.subject}\n${msg.text}`);
     }
+    return { ok: true };
   } catch (err) {
-    console.error('[mail] could not deliver', err instanceof Error ? err.message : err);
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('[mail] could not deliver', message);
+    return { ok: false, error: message };
   }
+}
+
+/**
+ * Sends an e-mail: Resend when RESEND_API_KEY is set, else SMTP_URL (Mailpit in development), else only the dev outbox.
+ * A delivery failure is logged, never thrown: a broken mail provider must not break sign-up.
+ */
+export async function sendMail(env: AppEnv, msg: Message) {
+  await sendMailResult(env, msg);
 }
 
 /** One-time codes and alerts by SMS through MSG91. Without MSG91_AUTH_KEY the text goes to the dev outbox and log. */
@@ -96,6 +115,7 @@ export async function sendSms(env: AppEnv, sms: Sms, otp?: string) {
       url.searchParams.set('otp', otp);
       const res = await fetch(url, {
         method: 'POST',
+        signal: AbortSignal.timeout(10_000),
         headers: { authkey: env.MSG91_AUTH_KEY, 'content-type': 'application/json' },
         body: '{}',
       });

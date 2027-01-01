@@ -54,7 +54,7 @@ export default function CompanySwitcher({
           {extraBranches.map((b) => (
             <button key={b.id} type="button" role="menuitem" className="vy-company-item" onClick={() => pick(() => handleSwitchBranch(b))}>
               {b.name}
-              <span className="vy-company-item-sub">{b.gstin || 'not set up on this computer yet'}</span>
+              <span className="vy-company-item-sub">{b.gstin || 'details not completed yet'}</span>
             </button>
           ))}
           <div className="vy-company-sep" role="separator" />

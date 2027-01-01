@@ -1,5 +1,6 @@
 import { and, asc, eq, isNull, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { schema, type Tx } from '@ledgora/db';
+import { AppError } from '../../errors.ts';
 import { tsText } from '../../http.ts';
 
 const { documents, workspaceKv } = schema;
@@ -145,7 +146,7 @@ const decodeCursor = (raw: string): [string, string] => {
   } catch {
     /* fall through */
   }
-  throw new Error('cursor is not valid');
+  throw new AppError('bad_request', 'Invalid pagination cursor');
 };
 
 /**

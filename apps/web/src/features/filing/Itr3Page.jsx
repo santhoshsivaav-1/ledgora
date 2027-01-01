@@ -619,7 +619,7 @@ export default function Itr3Page() {
   useEffect(() => {
     if (businessId) incomeTaxCalendar(businessId, fy).then(setCal, () => setCal(null));
   }, [businessId, fy]);
-  if (error) return <ErrorState error={error} />;
+  if (error) return <ErrorState message={error?.message || String(error)} />;
   if (!businesses) return <LoadingState />;
   const y = Number(fy.slice(0, 4));
   return (

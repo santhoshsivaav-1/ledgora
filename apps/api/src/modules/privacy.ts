@@ -3,7 +3,7 @@
 // SUPPORT_EMAIL (when set) and acknowledged to the person.
 import { z } from 'zod';
 import { audit } from '../audit.ts';
-import { sendMail } from '../mail/index.ts';
+import { isRealEmail, sendMail } from '../mail/index.ts';
 import { dataRequestMail, dataRequestReceivedMail } from '../mail/templates.ts';
 import type { Registrar } from '../http.ts';
 
@@ -49,7 +49,12 @@ export function privacyModule({ route }: Registrar) {
             orgId,
           ),
         );
-      await sendMail(deps.env, dataRequestReceivedMail(auth.user.email, auth.user.name, body.kind));
+      if (isRealEmail(auth.user.email)) {
+        await sendMail(
+          deps.env,
+          dataRequestReceivedMail(auth.user.email, auth.user.name, body.kind),
+        );
+      }
       return { ok: true };
     },
   });

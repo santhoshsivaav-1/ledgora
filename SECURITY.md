@@ -1,3 +1,5 @@
+> **Note:** Ledgora is now a hosted multi-tenant SaaS (`apps/web`, `apps/api`, PostgreSQL with RLS). Any references below to a downloadable desktop ZIP, launcher, updater, or offline-only threat model are historical and superseded. See `docs/DEPLOY_RAILWAY.md` and `apps/api/src/security.ts` for the current architecture.
+
 # Security Policy
 
 Free GST Billing Software handles invoices, GSTINs and client records for

@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 import { z } from 'zod';
-import { schema, type Tx } from '@ledgora/db';
+import { schema, type Database, type Tx } from '@ledgora/db';
 import {
   idParam,
   okBody,
@@ -19,7 +19,7 @@ import { stamps, type Registrar } from '../http.ts';
 
 // Vyapar parity P2-S1: salesmen ("Track Your Salesman"). Soft delete keeps their invoices' history; deactivating
 // hides them from the pickers.
-const { staff, invoices } = schema;
+const { staff, invoices, member } = schema;
 
 const toStaff = (r: typeof staff.$inferSelect): StaffMember => ({
   id: r.id,
@@ -42,8 +42,23 @@ async function load(tx: Tx, id: string) {
 }
 
 /** One staff row per login: that link is what scopes a Salesman member to their own invoices. */
-async function checkUser(tx: Tx, userId: string | null | undefined, selfId?: string) {
+async function checkUser(
+  tx: Tx,
+  db: Database,
+  orgId: string,
+  userId: string | null | undefined,
+  selfId?: string,
+) {
   if (!userId) return;
+  const [membership] = await db
+    .select({ id: member.id })
+    .from(member)
+    .where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
+    .limit(1);
+  if (!membership)
+    throw new AppError('unprocessable', 'That user is not a member of this organization', [
+      { path: 'userId', message: 'User must belong to this organization' },
+    ]);
   const [taken] = await tx
     .select({ id: staff.id, name: staff.name })
     .from(staff)
@@ -101,8 +116,8 @@ export function staffModule({ route }: Registrar) {
     body: staffInput,
     response: staffMember,
     status: 201,
-    handler: async ({ tx, orgId, body }) => {
-      await checkUser(tx, body.userId);
+    handler: async ({ tx, orgId, body, deps }) => {
+      await checkUser(tx, deps.db, orgId, body.userId);
       const [row] = await tx
         .insert(staff)
         .values({ ...body, userId: body.userId ?? null, orgId })
@@ -120,9 +135,9 @@ export function staffModule({ route }: Registrar) {
     params: idParam,
     body: staffPatch,
     response: staffMember,
-    handler: async ({ tx, orgId, params, body }) => {
+    handler: async ({ tx, orgId, params, body, deps }) => {
       const before = await load(tx, params.id);
-      await checkUser(tx, body.userId, params.id);
+      await checkUser(tx, deps.db, orgId, body.userId, params.id);
       const [row] = await tx
         .update(staff)
         .set({ ...body, updatedAt: new Date() })

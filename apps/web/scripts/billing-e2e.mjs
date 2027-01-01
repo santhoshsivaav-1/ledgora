@@ -2,7 +2,7 @@
 // editor is stored in Postgres for the signed-in organization, survives a reload and a sign-out, and another
 // organization cannot see it. Same setup as auth-e2e.mjs (read its header). It creates throwaway accounts.
 import { createRequire } from 'node:module';
-import { signUpAndSetUp } from './e2eSignup.mjs';
+import { signUpAndSetUp, signOutInUi } from './e2eSignup.mjs';
 const require = createRequire(new URL('../package.json', import.meta.url));
 const { firefox } = require('playwright');
 const OUT = process.argv[2] || '';
@@ -29,7 +29,7 @@ async function account(browser, label) {
   page.on('pageerror', (e) => console.log(`pageerror (${label}):`, e.message.slice(0, 200)));
   const email = `bill${label}${Date.now()}@example.com`.toLowerCase(); // e-mail addresses are stored in lower case
   await signUpAndSetUp(page, { app: APP, name: `Person ${label}`, email: email, password, business: `Shop ${label}`, state: 'Tamil Nadu', waitForMail: typeof waitForMail === 'function' ? waitForMail : null });
-  await page.locator('.account-bar').waitFor({ timeout: 15000 });
+  await page.locator('.account-bar, .vy-topbar, .topbar').first().waitFor({ timeout: 15000 });
   // The first-run wizard appears once this business's print settings have loaded; skip it.
 await page.getByRole('button', { name: /skip setup/i }).first().click({ timeout: 8000 }).catch(() => {});
   return { ctx, page, email };
@@ -73,8 +73,15 @@ await shot(page, 'billing-dashboard');
 await page.reload();
 await page.getByText(bill.invoiceNumber).first().waitFor({ timeout: 15000 });
 check('a reload still lists it (nothing lives only in the browser)', true);
-await page.locator('.account-bar-logout').click();
-await page.getByRole('heading', { name: 'Welcome back' }).waitFor();
+await signOutInUi(page);
+await Promise.race([
+  page.getByRole('heading', { name: 'Welcome back' }).waitFor({ timeout: 15000 }),
+  page.getByRole('link', { name: 'Sign in' }).first().waitFor({ timeout: 15000 }),
+]);
+if (await page.getByRole('link', { name: 'Sign in' }).first().isVisible().catch(() => false)) {
+  await page.getByRole('link', { name: 'Sign in' }).first().click();
+}
+await page.getByRole('heading', { name: 'Welcome back' }).waitFor({ timeout: 15000 });
 await page.getByLabel('E-mail').fill(a.email);
 await page.getByLabel('Password').fill(password);
 await page.getByRole('button', { name: 'Sign in', exact: true }).click();

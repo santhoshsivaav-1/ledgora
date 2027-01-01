@@ -50,6 +50,7 @@ import {
   assertInScope,
   checkInlinePayments,
   dueOf,
+  guardPeriod,
   invoicePayments,
   receiptAllocations,
   refreshInvoices,
@@ -560,7 +561,15 @@ export async function createInvoice(
     .insert(invoiceLines)
     .values(built.lineRows.map((l) => ({ ...l, orgId, invoiceId: row.id })))
     .returning();
-  const lineIds = lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity }));
+  const lineIds = lines.map((l) => {
+    const extra = (l.extra ?? {}) as { godownId?: string | null; unitFactor?: number };
+    return {
+      itemId: l.itemId,
+      quantity: l.quantity,
+      godownId: extra.godownId ?? null,
+      unitFactor: extra.unitFactor,
+    };
+  });
   await syncStock(
     tx,
     orgId,
@@ -621,6 +630,7 @@ export function invoicesModule({ route }: Registrar) {
       // P2-S1: a Salesman member sees only invoices credited to them.
       const scope = await salesmanScope(tx, auth);
       const where = and(
+        query.businessId ? eq(invoices.businessId, query.businessId) : undefined,
         query.status ? eq(invoices.status, query.status) : undefined,
         query.type ? eq(invoices.invoiceType, query.type) : undefined,
         query.partyId ? eq(invoices.partyId, query.partyId) : undefined,
@@ -765,7 +775,15 @@ export function invoicesModule({ route }: Registrar) {
         row.id,
         row.invoiceType,
         row.status,
-        lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity })),
+        lines.map((l) => {
+          const extra = (l.extra ?? {}) as { godownId?: string | null; unitFactor?: number };
+          return {
+            itemId: l.itemId,
+            quantity: l.quantity,
+            godownId: extra.godownId ?? null,
+            unitFactor: extra.unitFactor,
+          };
+        }),
         built.tracked,
         'edit',
       );
@@ -788,11 +806,19 @@ export function invoicesModule({ route }: Registrar) {
     params: idParam,
     body: cancelInvoiceInput,
     response: invoice,
-    handler: async ({ tx, orgId, params, body, auth }) => {
+    handler: async ({ tx, orgId, params, body, auth, c }) => {
       const { row: before, lines } = await loadInvoice(tx, params.id);
       assertInScope(await salesmanScope(tx, auth), before, auth);
       if (before.status === 'cancelled')
         throw new AppError('already_cancelled', 'This invoice is already cancelled');
+      await guardPeriod(
+        tx,
+        orgId,
+        auth,
+        before.businessId,
+        before.invoiceDate,
+        c.req.header('x-override-reason'),
+      );
       // Separate receipts need the user's go-ahead (their money becomes party credit); the invoice's own inline
       // payments and refunds are simply reversed with it.
       const allocs = await receiptAllocations(tx, params.id);
@@ -826,7 +852,15 @@ export function invoicesModule({ route }: Registrar) {
         params.id,
         before.invoiceType,
         'cancelled',
-        lines.map((l) => ({ itemId: l.itemId, quantity: l.quantity })),
+        lines.map((l) => {
+          const extra = (l.extra ?? {}) as { godownId?: string | null; unitFactor?: number };
+          return {
+            itemId: l.itemId,
+            quantity: l.quantity,
+            godownId: extra.godownId ?? null,
+            unitFactor: extra.unitFactor,
+          };
+        }),
         new Set(known.filter((k) => k.trackStock).map((k) => k.id)),
         'cancel',
       );
@@ -907,6 +941,18 @@ export function invoicesModule({ route }: Registrar) {
     response: invoice,
     status: 201,
     handler: async ({ tx, orgId, params, body, auth }) => {
+      // Lock the source sale order row to prevent concurrent over-conversion.
+      await tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(eq(invoices.id, params.id))
+        .for('update');
+      // Lock the source sale order row to prevent concurrent over-conversion.
+      await tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(eq(invoices.id, params.id))
+        .for('update');
       const { row: order, lines } = await loadInvoice(tx, params.id);
       assertInScope(await salesmanScope(tx, auth), order, auth);
       if (order.invoiceType !== 'sales-order')
@@ -1054,13 +1100,14 @@ export function invoicesModule({ route }: Registrar) {
       await loadBusiness(tx, query.businessId);
       const prefix = INVOICE_TYPES[query.invoiceType]?.prefix ?? 'INV';
       const series = await seriesSettings(tx, query.businessId);
+      const fyLabel = getFinancialYearLabel();
       const [row] = await tx
         .select()
         .from(numberSeries)
         .where(
           and(
             eq(numberSeries.businessId, query.businessId),
-            eq(numberSeries.counterKey, counterKeyFor(prefix, series, '')),
+            eq(numberSeries.counterKey, counterKeyFor(prefix, series, '', fyLabel)),
           ),
         );
       const next = nextCounterValue(row?.lastValue ?? 0, startFor(query.invoiceType, series));
@@ -1069,7 +1116,7 @@ export function invoicesModule({ route }: Registrar) {
           settings: series,
           typePrefix: prefix,
           next,
-          fyLabel: getFinancialYearLabel(),
+          fyLabel,
         }),
       };
     },

@@ -163,11 +163,12 @@ export function recurringModule({ route }: Registrar) {
     params: idParam,
     response: generateResult,
     status: 201,
-    handler: async ({ tx, orgId, params }) => {
+    handler: async ({ tx, orgId, params, auth }) => {
       const [sch] = await tx
         .select()
         .from(recurringSchedules)
-        .where(and(eq(recurringSchedules.id, params.id), isNull(recurringSchedules.deletedAt)));
+        .where(and(eq(recurringSchedules.id, params.id), isNull(recurringSchedules.deletedAt)))
+        .for('update');
       if (!sch) throw notFound('Recurring schedule');
       const today = localToday();
       if (hasEnded(sch, today))
@@ -188,7 +189,7 @@ export function recurringModule({ route }: Registrar) {
           terms: t.terms ?? '',
           notes: t.notes ?? '',
         },
-        { generatedFromId: sch.id },
+        { generatedFromId: sch.id, auth },
       );
       const anchor = sch.anchorDay ?? (Number((sch.nextDate || today).slice(8, 10)) || null);
       await tx

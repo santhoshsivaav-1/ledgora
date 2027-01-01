@@ -1,6 +1,7 @@
 // SaaS billing: the plan in force, usage against its limits, checkout and cancel (owner only), and Razorpay's webhook.
 // Plans and features are contracts/plans.ts; enforcement is middleware/feature.ts.
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, desc, eq, or, sql } from 'drizzle-orm';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { schema, withTenant } from '@ledgora/db';
@@ -23,7 +24,15 @@ import {
   type BillingProvider,
 } from '../billing/provider.ts';
 
-const { subscriptions, subscriptionInvoices, businesses, organizations, member, user } = schema;
+const {
+  subscriptions,
+  subscriptionInvoices,
+  billingEvents,
+  businesses,
+  organizations,
+  member,
+  user,
+} = schema;
 const invoiceJson = (r: typeof subscriptionInvoices.$inferSelect) => ({
   id: r.id,
   number: r.number,
@@ -194,12 +203,22 @@ export function billingModule({ route }: Registrar) {
       if (sub)
         await tx
           .update(subscriptions)
-          .set({
-            provider: 'razorpay',
-            providerSubscriptionId: id,
-            billingInterval: body.interval,
-            replacesSubscriptionId: paid ? sub.providerSubscriptionId : null,
-          })
+          .set(
+            paid
+              ? {
+                  // Keep the active providerSubscriptionId intact until the new subscription is actually paid and activated.
+                  provider: 'razorpay',
+                  pendingProviderSubscriptionId: id,
+                  replacesSubscriptionId: sub.providerSubscriptionId,
+                }
+              : {
+                  provider: 'razorpay',
+                  providerSubscriptionId: id,
+                  pendingProviderSubscriptionId: null,
+                  billingInterval: body.interval,
+                  replacesSubscriptionId: null,
+                },
+          )
           .where(eq(subscriptions.id, sub.id));
       else
         await tx.insert(subscriptions).values({
@@ -281,7 +300,8 @@ export function billingModule({ route }: Registrar) {
 
 /**
  * POST /v1/billing/webhook: Razorpay's subscription events. The signature is checked over the raw body before anything
- * is read; the organization comes from the notes we set at checkout and must own that subscription id.
+ * is read; verified events are persisted in billing_events for deduplication and ordering; external provider calls run
+ * outside DB transactions.
  */
 export function billingWebhook(app: Hono, deps: Deps) {
   app.post('/v1/billing/webhook', async (c) => {
@@ -290,10 +310,12 @@ export function billingWebhook(app: Hono, deps: Deps) {
       return c.json({ error: { code: 'unauthorized', message: 'Bad signature' } }, 401);
     let evt: {
       event?: string;
+      created_at?: number;
       payload?: {
         subscription?: {
           entity?: {
             id?: string;
+            plan_id?: string;
             status?: string;
             current_start?: number | null;
             current_end?: number | null;
@@ -309,49 +331,93 @@ export function billingWebhook(app: Hono, deps: Deps) {
       return c.json({ error: { code: 'bad_request', message: 'Not JSON' } }, 400);
     }
     const entity = evt.payload?.subscription?.entity;
-    const upd = entity && evt.event ? subscriptionUpdate(evt.event, entity) : null;
+    const subId = entity?.id ? String(entity.id) : '';
+    const upd = entity && subId && evt.event ? subscriptionUpdate(evt.event, entity) : null;
     const orgId = entity?.notes?.orgId as string | undefined;
     if (!upd || !orgId || !/^[0-9a-f-]{36}$/i.test(orgId))
       return c.json({ ok: true, ignored: true });
+
+    const paymentId = evt.payload?.payment?.entity?.id;
+    const eventAt = evt.created_at ? new Date(evt.created_at * 1000) : null;
+    const eventId =
+      c.req.header('x-razorpay-event-id') ||
+      createHash('sha256')
+        .update(`${evt.event}|${subId}|${evt.created_at ?? ''}|${paymentId ?? ''}|${upd.status}`)
+        .digest('hex');
+
+    // Deduplicate verified events before touching subscription state. Store only redacted metadata.
+    const [logged] = await deps.db
+      .insert(billingEvents)
+      .values({
+        provider: 'razorpay',
+        eventId,
+        eventType: evt.event!,
+        orgId,
+        providerSubscriptionId: subId,
+        eventCreatedAt: eventAt,
+        verified: true,
+        processingState: 'pending',
+        attempts: 1,
+        payload: {
+          event: evt.event,
+          subscriptionId: subId,
+          status: entity?.status ?? null,
+          plan: upd.plan ?? null,
+          paymentId: paymentId ?? null,
+        },
+      })
+      .onConflictDoNothing()
+      .returning({ id: billingEvents.id });
+    if (!logged) return c.json({ ok: true, applied: false, duplicate: true });
+
     let receipt: { number: string; total: number; id: string } | null = null;
-    const applied = await withTenant(deps.db, orgId, async (tx) => {
-      const [sub] = await tx
-        .select()
-        .from(subscriptions)
-        .where(eq(subscriptions.providerSubscriptionId, String(entity!.id)))
-        .limit(1);
-      if (!sub) return false;
-      await tx
-        .update(subscriptions)
-        .set({
-          status: upd.status,
-          // The day a paid plan first became active is the day it was activated.
-          ...(upd.status === 'active' && sub.status !== 'active' ? { startedAt: new Date() } : {}),
-          ...(upd.plan && PLANS.some((p) => p.id === upd.plan) ? { plan: upd.plan } : {}),
-          ...(upd.currentPeriodEnd ? { currentPeriodEnd: upd.currentPeriodEnd } : {}),
-        })
-        .where(eq(subscriptions.id, sub.id));
-      await audit(tx, orgId, `subscription.${upd.status}`, 'subscription', null, {
-        after: { event: evt.event, plan: upd.plan },
-      });
-      // A plan change: the old subscription stops at its period end now that the new one is paid and active.
-      if (upd.status === 'active' && sub.replacesSubscriptionId) {
-        try {
-          await providerOf(deps).cancelSubscription(sub.replacesSubscriptionId);
-        } catch (e) {
-          console.error(
-            '[billing] could not cancel the replaced subscription',
-            e instanceof Error ? e.message : e,
-          );
+    let replaceToCancel: { subRowId: string; oldProviderSubId: string } | null = null;
+    let outcome: 'processed' | 'ignored' = 'ignored';
+    let applied = false;
+    try {
+      applied = await withTenant(deps.db, orgId, async (tx) => {
+        const [sub] = await tx
+          .select()
+          .from(subscriptions)
+          .where(
+            or(
+              eq(subscriptions.providerSubscriptionId, subId),
+              eq(subscriptions.pendingProviderSubscriptionId, subId),
+            ),
+          )
+          .limit(1)
+          .for('update');
+        if (!sub) return false;
+        // Out-of-order guard: older events must not overwrite a newer committed state.
+        if (eventAt && sub.lastEventAt && eventAt.getTime() < sub.lastEventAt.getTime()) {
+          outcome = 'ignored';
+          return false;
         }
+        const isPendingMatch =
+          sub.pendingProviderSubscriptionId === subId && sub.providerSubscriptionId !== subId;
         await tx
           .update(subscriptions)
-          .set({ replacesSubscriptionId: null })
+          .set({
+            status: upd.status,
+            ...(isPendingMatch && upd.status === 'active'
+              ? { providerSubscriptionId: subId, pendingProviderSubscriptionId: null }
+              : {}),
+            ...(upd.status === 'active' && sub.status !== 'active'
+              ? { startedAt: new Date() }
+              : {}),
+            ...(upd.plan && PLANS.some((p) => p.id === upd.plan) ? { plan: upd.plan } : {}),
+            ...(upd.currentPeriodEnd ? { currentPeriodEnd: upd.currentPeriodEnd } : {}),
+            ...(eventAt ? { lastEventAt: eventAt } : {}),
+          })
           .where(eq(subscriptions.id, sub.id));
-      }
-      if (evt.event === 'subscription.charged') {
-        const paymentId = evt.payload?.payment?.entity?.id;
-        if (paymentId)
+        await audit(tx, orgId, `subscription.${upd.status}`, 'subscription', null, {
+          after: { event: evt.event, plan: upd.plan },
+        });
+        // Defer the external cancellation call until after this DB transaction commits.
+        if (upd.status === 'active' && sub.replacesSubscriptionId) {
+          replaceToCancel = { subRowId: sub.id, oldProviderSubId: sub.replacesSubscriptionId };
+        }
+        if (evt.event === 'subscription.charged' && paymentId) {
           receipt = await issueInvoice(deps, tx, orgId, {
             plan: upd.plan ?? sub.plan,
             interval: entity!.notes?.interval ?? sub.billingInterval ?? 'year',
@@ -360,9 +426,43 @@ export function billingWebhook(app: Hono, deps: Deps) {
             periodStart: entity!.current_start ? new Date(entity!.current_start * 1000) : null,
             periodEnd: upd.currentPeriodEnd,
           });
+        }
+        outcome = 'processed';
+        return true;
+      });
+      await deps.db
+        .update(billingEvents)
+        .set({ processingState: outcome, processedAt: new Date() })
+        .where(eq(billingEvents.id, logged.id));
+    } catch (e) {
+      await deps.db
+        .update(billingEvents)
+        .set({
+          processingState: 'failed',
+          lastErrorCategory: e instanceof AppError ? e.code : 'internal',
+        })
+        .where(eq(billingEvents.id, logged.id));
+      throw e;
+    }
+
+    // Cancel the replaced subscription outside any DB transaction; keep replacesSubscriptionId set on failure for reconciliation.
+    const toCancel = replaceToCancel as { subRowId: string; oldProviderSubId: string } | null;
+    if (toCancel) {
+      try {
+        await providerOf(deps).cancelSubscription(toCancel.oldProviderSubId);
+        await withTenant(deps.db, orgId, async (tx) => {
+          await tx
+            .update(subscriptions)
+            .set({ replacesSubscriptionId: null })
+            .where(eq(subscriptions.id, toCancel.subRowId));
+        });
+      } catch (e) {
+        console.error(
+          '[billing] could not cancel replaced subscription (kept for retry)',
+          e instanceof Error ? e.message : e,
+        );
       }
-      return true;
-    });
+    }
     if (receipt) await mailReceipt(deps, orgId, receipt);
     forgetPlan(orgId);
     return c.json({ ok: true, applied });

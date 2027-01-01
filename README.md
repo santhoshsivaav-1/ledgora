@@ -1,8 +1,13 @@
-> **Repository status (Phase 0 of the SaaS migration).** This repository is now a pnpm + Turborepo monorepo
-> (`apps/web`, `apps/api`, `packages/*`). The one-click installers, Control Panel and
-> in-app updater described below were removed. To run the app from source, see
-> [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md); the SaaS plan is in [BLUEPRINT.md](BLUEPRINT.md); the licence
-> and brand status is in [docs/LEGAL.md](docs/LEGAL.md).
+> **Repository status (Multi-tenant SaaS — Ledgora).** This repository is a pnpm + Turborepo monorepo
+> (`apps/web`, `apps/api`, `packages/db`, `packages/contracts`, `packages/tax-engine`). It is a hosted
+> multi-tenant SaaS application backed by PostgreSQL with row-level security. The legacy offline-first
+> claims, one-click desktop installers, Control Panel, and in-app updater described further down this
+> file are **retired historical content** and do not apply to the current codebase.
+>
+> - Development guide: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)
+> - Deployment guide: [docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md)
+> - Current readiness & SaaS plan: [SaaS Production Implementation Plan.md](SaaS%20Production%20Implementation%20Plan.md)
+> - Feature status / gaps: [docs/FEATURE_GAPS_2026-11.md](docs/FEATURE_GAPS_2026-11.md)
 
 <div align="center">
 

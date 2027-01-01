@@ -2,7 +2,7 @@ import type { Context, Hono } from 'hono';
 import type { z } from 'zod';
 import { sql, and, isNull, lt, or, ilike, desc, eq, type SQL } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
-import { withTenant, type Database, type Tx } from '@ledgora/db';
+import { withTenant, schema, type Database, type Tx } from '@ledgora/db';
 import type { AppEnv } from './env.ts';
 import { AppError, validationError } from './errors.ts';
 import type { Storage } from './storage.ts';
@@ -158,11 +158,89 @@ export function createRegistrar(app: Hono, deps: Deps) {
           // P7-S6: a member limited to a date range sees only that range (queries outside it are refused, rows cut).
           const limited = spec.method === 'get' && hasRange(ctx);
           if (limited) checkQuery(ctx, query.data);
-          result = await withTenant(deps.db, ctx.orgId, (tx) => run(tx, ctx), {
-            businessIds: ctx.businessIds,
-            actorId: ctx.user.id,
-            ip: ctx.ip,
-          });
+          // Enforce organization suspension on business writes (owners keep read/export/billing/privacy access).
+          const isWrite = spec.method !== 'get';
+          const isBillingOrAccount =
+            c.req.path.startsWith('/v1/billing') ||
+            c.req.path.startsWith('/v1/privacy') ||
+            c.req.path.startsWith('/v1/sessions');
+          if (isWrite && !isBillingOrAccount) {
+            const [orgState] = await deps.db
+              .select({ state: schema.organizations.state })
+              .from(schema.organizations)
+              .where(eq(schema.organizations.id, ctx.orgId))
+              .limit(1);
+            if (orgState?.state === 'suspended') {
+              throw new AppError('forbidden', 'Access suspended. Contact support for help.');
+            }
+          }
+          const rawIdemKey = isWrite ? c.req.header('idempotency-key')?.trim() : undefined;
+          const idemKey =
+            rawIdemKey && rawIdemKey.length <= 128 && /^[\w\-.:]+$/.test(rawIdemKey)
+              ? rawIdemKey
+              : undefined;
+          const outStatus = spec.status ?? 200;
+          result = await withTenant(
+            deps.db,
+            ctx.orgId,
+            async (tx) => {
+              if (idemKey) {
+                const [existing] = await tx
+                  .select({
+                    status: schema.idempotencyKeys.status,
+                    responseJson: schema.idempotencyKeys.responseJson,
+                    expiresAt: schema.idempotencyKeys.expiresAt,
+                  })
+                  .from(schema.idempotencyKeys)
+                  .where(
+                    and(
+                      eq(schema.idempotencyKeys.orgId, ctx.orgId),
+                      eq(schema.idempotencyKeys.key, idemKey),
+                      eq(schema.idempotencyKeys.method, spec.method),
+                      eq(schema.idempotencyKeys.path, c.req.path),
+                    ),
+                  )
+                  .limit(1);
+                if (existing && existing.expiresAt.getTime() > Date.now()) {
+                  return {
+                    __idempotentHit: true,
+                    status: existing.status,
+                    body: existing.responseJson,
+                  };
+                }
+              }
+              const res = await run(tx, ctx);
+              if (idemKey && !(res instanceof Response)) {
+                const bodyJson = (res ?? { ok: true }) as Record<string, unknown>;
+                await tx
+                  .insert(schema.idempotencyKeys)
+                  .values({
+                    orgId: ctx.orgId,
+                    key: idemKey,
+                    method: spec.method,
+                    path: c.req.path,
+                    status: outStatus,
+                    responseJson: bodyJson,
+                    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+                  })
+                  .onConflictDoNothing();
+              }
+              return res;
+            },
+            {
+              businessIds: ctx.businessIds,
+              actorId: ctx.user.id,
+              ip: ctx.ip,
+            },
+          );
+          if (
+            result &&
+            typeof result === 'object' &&
+            '__idempotentHit' in (result as Record<string, unknown>)
+          ) {
+            const hit = result as { status: number; body: unknown };
+            return c.json(hit.body as object, hit.status as 200);
+          }
           if (limited && !(result instanceof Response)) result = clampResult(ctx, result);
         }
       }

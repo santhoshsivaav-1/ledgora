@@ -173,6 +173,7 @@ async function planAllocations(tx: Tx, body: PaymentInput, excludePaymentId?: st
               isNull(purchases.deletedAt),
             ),
           )
+          .for('update')
       : [];
     for (const a of plan) {
       const bill = targets.find((t) => t.id === a.purchaseId);
@@ -192,6 +193,7 @@ async function planAllocations(tx: Tx, body: PaymentInput, excludePaymentId?: st
         .where(
           and(inArray(invoices.id, ids(plan.map((a) => a.invoiceId))), isNull(invoices.deletedAt)),
         )
+        .for('update')
     : [];
   for (const a of plan) {
     const inv = targets.find((t) => t.id === a.invoiceId);
@@ -487,6 +489,11 @@ export function paymentsModule({ route }: Registrar) {
         .from(payments)
         .where(and(eq(payments.id, params.id), isNull(payments.deletedAt)));
       if (!row) throw notFound('Payment');
+      if (row.source && row.source !== 'receipt' && row.source !== 'payment')
+        throw new AppError(
+          'unprocessable',
+          'This payment belongs to a document. Edit or cancel that document instead.',
+        );
       await guardPeriod(
         tx,
         orgId,

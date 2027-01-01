@@ -393,6 +393,8 @@ export async function importLegacy(tx: Tx, orgId: string, bundle: LegacyBundle) 
       };
     });
     const inter = !!p.interstate;
+    const cgstAmt = inter ? 0 : Math.round((tax / 2) * 100) / 100;
+    const sgstAmt = inter ? 0 : Math.round((tax - cgstAmt) * 100) / 100;
     const [row] = await tx
       .insert(s.purchases)
       .values({
@@ -406,11 +408,11 @@ export async function importLegacy(tx: Tx, orgId: string, bundle: LegacyBundle) 
         interstate: inter,
         paymentStatus: str(p.paymentStatus, 'Unpaid'),
         taxableAmount: taxable,
-        cgst: inter ? 0 : tax / 2,
-        sgst: inter ? 0 : tax / 2,
+        cgst: cgstAmt,
+        sgst: sgstAmt,
         igst: inter ? tax : 0,
         cess,
-        total: taxable + tax + cess,
+        total: Math.round((taxable + tax + cess) * 100) / 100,
         data: { legacyId: str(p.id) },
       })
       .returning({ id: s.purchases.id });

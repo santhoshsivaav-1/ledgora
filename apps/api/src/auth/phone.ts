@@ -5,8 +5,19 @@ import { sendSms } from '../mail/index.ts';
 /** Phone numbers may ask for a code this often. The per-IP limit in security.ts is the second line of defence. */
 const phoneAsks = new Map<string, number[]>();
 export function phoneMayAsk(phone: string, now = Date.now(), max = 3) {
-  const recent = (phoneAsks.get(phone) ?? []).filter((t) => now - t < 10 * 60_000);
-  if (recent.length >= max) return false;
+  const cutoff = now - 10 * 60_000;
+  if (phoneAsks.size > 5_000) {
+    for (const [k, list] of phoneAsks) {
+      const kept = list.filter((t) => t > cutoff);
+      if (kept.length) phoneAsks.set(k, kept);
+      else phoneAsks.delete(k);
+    }
+  }
+  const recent = (phoneAsks.get(phone) ?? []).filter((t) => t > cutoff);
+  if (recent.length >= max) {
+    phoneAsks.set(phone, recent);
+    return false;
+  }
   phoneAsks.set(phone, [...recent, now]);
   return true;
 }

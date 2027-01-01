@@ -1,3 +1,5 @@
+> **Historical notice:** The downloadable-ZIP / launcher instructions below apply to the retired desktop edition. Current SaaS deployments use `apps/web` + `apps/api` + PostgreSQL migrations (see `docs/DEPLOY_RAILWAY.md`). Use the ITR schema section below and the SaaS release gates in `SaaS Production Implementation Plan.md` Section 12.
+
 # Release Checklist
 
 Users of this app are **not developers**. They are shop owners and

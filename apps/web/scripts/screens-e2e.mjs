@@ -30,7 +30,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
 const email = `screens${Date.now()}@example.com`;
 await signUpAndSetUp(page, { app: APP, name: 'Screen Tester', email: email, password, business: 'Screens Shop', state: 'Tamil Nadu', waitForMail: typeof waitForMail === 'function' ? waitForMail : null });
-await page.locator('.account-bar').waitFor({ timeout: 15000 });
+await page.locator('.account-bar, .vy-topbar, .topbar').first().waitFor({ timeout: 15000 });
 // The first-run wizard appears once this business's print settings have loaded; skip it.
 await page.getByRole('button', { name: /skip setup/i }).first().click({ timeout: 8000 }).catch(() => {});
 
@@ -39,7 +39,7 @@ for (const [label, size] of [['desktop 1280', { width: 1280, height: 800 }], ['p
   for (const route of ROUTES) {
     errors.length = 0;
     await page.goto(`${APP}${route}`);
-    await page.locator('.account-bar, .sidebar, .main-content').first().waitFor({ timeout: 15000 }).catch(() => {});
+    await page.locator('.account-bar, .vy-topbar, .topbar, .sidebar, .main-content').first().waitFor({ timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(700);
     const wide = await page.evaluate(() => Math.max(0, document.documentElement.scrollWidth - window.innerWidth));
     const text = (await page.locator('body').innerText()).trim();

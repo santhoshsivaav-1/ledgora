@@ -17,6 +17,7 @@ export interface BillingProvider {
     email?: string;
   }): Promise<{ id: string; checkoutUrl: string }>;
   cancelSubscription(id: string): Promise<void>;
+  fetchSubscription?(id: string): Promise<{ id: string; status?: string; current_end?: number }>;
 }
 
 const planIds = (raw = '') =>
@@ -37,23 +38,40 @@ export function razorpayProvider(env: AppEnv, fetchImpl: typeof fetch = fetch): 
     ids.size
   );
   const auth = `Basic ${Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString('base64')}`;
-  const call = async (path: string, body: unknown) => {
-    const res = await fetchImpl(`https://api.razorpay.com/v1${path}`, {
-      method: 'POST',
-      headers: { authorization: auth, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+  const call = async (path: string, body?: unknown, method: 'GET' | 'POST' = 'POST') => {
+    let res: Response;
+    try {
+      res = await fetchImpl(`https://api.razorpay.com/v1${path}`, {
+        method,
+        signal: AbortSignal.timeout(15_000),
+        headers: { authorization: auth, 'content-type': 'application/json' },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+    } catch {
+      throw new AppError(
+        'dependency_unavailable',
+        'Could not reach the payment provider. Please try again.',
+      );
+    }
     const json = (await res.json().catch(() => ({}))) as {
       id?: string;
       short_url?: string;
+      status?: string;
+      current_end?: number;
       error?: { description?: string };
     };
     // Razorpay's own error text only; never the request (it carries no secret, but keep the habit).
-    if (!res.ok)
+    if (!res.ok) {
+      if (res.status >= 500 || res.status === 429)
+        throw new AppError(
+          'dependency_unavailable',
+          'Payment provider is temporarily unavailable. Please try again.',
+        );
       throw new AppError(
         'bad_request',
         json?.error?.description || `Payment provider answered ${res.status}`,
       );
+    }
     return json;
   };
   return {
@@ -75,6 +93,10 @@ export function razorpayProvider(env: AppEnv, fetchImpl: typeof fetch = fetch): 
     },
     async cancelSubscription(id) {
       await call(`/subscriptions/${encodeURIComponent(id)}/cancel`, { cancel_at_cycle_end: 1 });
+    },
+    async fetchSubscription(id) {
+      const sub = await call(`/subscriptions/${encodeURIComponent(id)}`, undefined, 'GET');
+      return { id: String(sub.id ?? id), status: sub.status, current_end: sub.current_end };
     },
   };
 }

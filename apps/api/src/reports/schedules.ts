@@ -7,7 +7,7 @@ import { schema, withTenant, type Database, type Tx } from '@ledgora/db';
 import { previousPeriod } from '@ledgora/tax-engine';
 import { audit } from '../audit.ts';
 import type { AppEnv } from '../env.ts';
-import { sendMail } from '../mail/index.ts';
+import { sendMailResult } from '../mail/index.ts';
 import { reportCsv } from './csv.ts';
 import { runReport } from './run.ts';
 
@@ -68,8 +68,11 @@ export async function runDueForOrg(tx: Tx, orgId: string, env: AppEnv, today = t
           '\nYou are getting this because a schedule was set up in Ledgora. Change or stop it under Reports.',
         ].join('\n');
         const file = `${def.id}-${period.from}-to-${period.to}.csv`;
-        for (const to of s.recipients as string[])
-          await sendMail(env, {
+        const recipients = s.recipients as string[];
+        let delivered = 0;
+        let lastErr = '';
+        for (const to of recipients) {
+          const res = await sendMailResult(env, {
             to,
             subject,
             text,
@@ -77,6 +80,12 @@ export async function runDueForOrg(tx: Tx, orgId: string, env: AppEnv, today = t
               { filename: file, content: reportCsv(result.rows), contentType: 'text/csv' },
             ],
           });
+          if (res.ok) delivered++;
+          else lastErr = res.error ?? 'delivery failed';
+        }
+        if (recipients.length > 0 && delivered === 0) {
+          throw new Error(`Could not deliver report email: ${lastErr}`);
+        }
         await sp
           .update(reportSchedules)
           .set({

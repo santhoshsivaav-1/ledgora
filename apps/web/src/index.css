@@ -688,6 +688,13 @@ body {
   flex-direction: column;
 }
 
+.app-layout.app-fullscreen > .main-content {
+  margin-left: 0;
+  padding: 0.75rem;
+  width: 100%;
+  min-height: 100vh;
+}
+
 /* Sticky bars stop at the scroll area's padding, leaving a strip above them
    that content scrolls through. Pull the Settings bar up by that padding. */
 .settings-bar { top: -2rem; }

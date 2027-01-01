@@ -3,7 +3,7 @@
 // and the books through the API. Same setup as ledger-e2e.mjs: the web app on E2E_APP_URL and the API on E2E_API_URL (one origin when the
 // API serves the built app); it creates a throwaway account. Screenshots go to the folder given as the first argument.
 import { createRequire } from 'node:module';
-import { signUpAndSetUp } from './e2eSignup.mjs';
+import { signUpAndSetUp, waitForAppShell } from './e2eSignup.mjs';
 const require = createRequire(new URL('../package.json', import.meta.url));
 const { firefox } = require('playwright');
 const OUT = process.argv[2] || '';
@@ -29,7 +29,7 @@ page.on('pageerror', (e) => { pageErrors.push(e.message); console.log('pageerror
 try {
   const email = `pos${Date.now()}@example.com`;
   await signUpAndSetUp(page, { app: APP, name: 'Owner', email: email, password, business: 'Corner Store', state: 'Tamil Nadu', waitForMail: typeof waitForMail === 'function' ? waitForMail : null });
-  await page.locator('.account-bar').waitFor({ timeout: 15000 });
+  await waitForAppShell(page);
   await page.getByRole('button', { name: /skip setup/i }).first().click({ timeout: 8000 }).catch(() => {});
 
   const api = async (method, path, data) => {
@@ -46,6 +46,8 @@ try {
   await page.goto(`${APP}/pos`);
   const search = page.getByLabel('Scan or search an item');
   check('the counter opens with the search box focused', await visible(search));
+  check('POS runs full-screen with no sidebar or top bar', (await page.locator('.vy-sidebar, .sidebar, .vy-topbar').count()) === 0);
+  check('POS shows an Exit button', await visible(page.getByRole('button', { name: 'Exit POS' })));
   await search.fill('8901234567890');
   await search.press('Enter');
   check('a scanned barcode adds the item to the bill', await visible(page.locator('.pos-table tbody tr', { hasText: 'Lux Soap' })));

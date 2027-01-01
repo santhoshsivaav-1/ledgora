@@ -3,7 +3,7 @@
 // the snapshot's businesses and documents under fresh ids, and only into an organization that has no business data of
 // its own yet. That keeps the ledger append-only, and means a restore can not destroy anything; a safety snapshot of
 // what is there is still taken first, always.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
@@ -71,6 +71,25 @@ export const BACKUP_TABLES = [
   'bankRecon',
   'loyaltyPoints',
   'ewayBills',
+  'rolePermissions',
+  'settingValues',
+  'godowns',
+  'stockTransfers',
+  'stockTransferLines',
+  'bomComponents',
+  'manufactureRuns',
+  'reportSchedules',
+  'messageTemplates',
+  'messages',
+  'serviceReminders',
+  'filingPacks',
+  'filingEvents',
+  'taxpayerProfiles',
+  'itrDrafts',
+  'taxChallans',
+  'aisImports',
+  'fixedAssets',
+  'assetBlockOpenings',
   'files',
   'documents',
   'workspaceKv',
@@ -293,7 +312,14 @@ export async function readBackupBytes(tx: Tx, deps: StoreDeps, b: typeof backups
   if (!f) throw new AppError('not_found', 'The backup file is gone from storage');
   const body = await deps.storage.get(f.storageKey);
   if (!body) throw new AppError('not_found', 'The backup file is gone from storage');
-  return Buffer.from(body);
+  const buf = Buffer.from(body);
+  if (b.sha256) {
+    const got = createHash('sha256').update(buf).digest('hex');
+    if (got !== b.sha256) {
+      throw new AppError('internal', 'Backup checksum mismatch: file may be corrupted.');
+    }
+  }
+  return buf;
 }
 
 // ---- restore -------------------------------------------------------------------------------------------------------------

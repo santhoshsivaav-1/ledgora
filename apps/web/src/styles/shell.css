@@ -165,3 +165,9 @@
 /* Every page fills the column (centred up to its own max-width). Without this a page with margin auto in this flex column
    shrinks to its content and sits inset from the trial banner above it (audit: Home, Salesman). */
 .vy-shell .vy-main > .main-content > :where(div, section, main) { width: 100%; box-sizing: border-box; }
+
+/* ---------- Full-screen mode (POS counter): no sidebar or top bar ---------- */
+.app-layout.vy-shell.vy-fullscreen .vy-main { margin-left: 0; width: 100%; height: 100vh; }
+.app-layout.vy-shell.vy-fullscreen .vy-main > .main-content { padding: var(--s-3); height: 100vh; overflow: auto; }
+.app-layout.vy-shell.vy-fullscreen .settings-savebar,
+.app-layout.vy-shell.vy-fullscreen .pwa-install-banner { left: 0; }

@@ -90,8 +90,8 @@ Checked in the code, not from the README.
 | Income tax | Old/new regime, 234B/C, surcharge relief, ITR-4 field map, books-based ITR-3 map, 26AS matching, TDS/TCS on sales |
 | Platform | Multi-tenant SaaS with row-level security, editable roles, multi-business, plans and trial, scheduled and Drive backups, Tally export, Hindi and Tamil, PWA, desktop app, offline local edition |
 
-**Confirmed absent:** manufacturing/BOM, godowns, payroll, job work, branches, payment links for customers, e-commerce
-sync, WhatsApp Business API, Schedule III statements, TDS deductor returns. (Built since this table was written: AIS import, the fixed-asset register, GSTR-1A, GSTR-9/9C, ITR-3 and ITR-4.)
+**Confirmed absent:** payroll, job work, branches, payment links for customers, e-commerce
+sync, WhatsApp Business API, Schedule III statements, TDS deductor returns. (Built since this table was written: AIS import, the fixed-asset register, GSTR-1A, GSTR-9/9C, ITR-3, ITR-4, godowns/transfers, and BOM/manufacture runs — see `packages/db/migrations/0040_boring_toxin.sql` and `apps/api/src/modules/godowns.ts`.)
 
 ## 2. GSTR-3B JSON upload: still accepted
 

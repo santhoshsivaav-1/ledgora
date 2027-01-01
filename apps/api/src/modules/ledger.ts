@@ -553,17 +553,27 @@ export function ledgerModule({ route }: Registrar) {
     query: journalListQuery,
     response: z.object({ data: z.array(journal) }),
     handler: async ({ tx, query }) => {
-      const ids = await tx
-        .selectDistinct({ id: ledgerEntries.refId, d: ledgerEntries.txnDate })
+      const ents = await tx
+        .select({ e: ledgerEntries, code: accounts.code, name: accounts.name })
         .from(ledgerEntries)
+        .innerJoin(accounts, eq(accounts.id, ledgerEntries.accountId))
         .where(
-          and(eq(ledgerEntries.businessId, query.businessId), eq(ledgerEntries.refType, 'journal')),
-        );
-      const out = [];
-      for (const { id } of ids) {
-        const rows = await journalRows(tx, id);
-        if (rows.length) out.push(toJournal(rows));
+          and(
+            eq(ledgerEntries.businessId, query.businessId),
+            eq(ledgerEntries.refType, 'journal'),
+            isNull(ledgerEntries.deletedAt),
+          ),
+        )
+        .orderBy(sql`${ledgerEntries.txnDate} desc, ${ledgerEntries.createdAt} asc`);
+      const reversed = new Set(ents.map((x) => x.e.reversalOf).filter(Boolean));
+      const active = ents.filter((x) => !x.e.reversalOf && !reversed.has(x.e.id));
+      const byRef = new Map<string, typeof ents>();
+      for (const r of active) {
+        const list = byRef.get(r.e.refId) ?? [];
+        list.push(r);
+        byRef.set(r.e.refId, list);
       }
+      const out = [...byRef.values()].map((group) => toJournal(group));
       return {
         data: out.sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number)),
       };
@@ -693,6 +703,8 @@ export function ledgerModule({ route }: Registrar) {
       params: idParam,
       response: financialYear,
       handler: async ({ tx, orgId, auth, params }) => {
+        if (action === 'close' && auth.role !== 'owner')
+          throw new AppError('forbidden', 'Only the owner can close a financial year');
         const [y] = await tx
           .select()
           .from(financialYears)

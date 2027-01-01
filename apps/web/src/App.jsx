@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useLocation, useNavigate, useParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { FileText, Download, X } from 'lucide-react';
 import { SETTINGS_TABS } from '@ledgora/contracts';
 import {
@@ -28,7 +29,6 @@ import { listBusinesses, switchOrganization } from './services/session';
 // once fetched.
 import Dashboard from './features/dashboard/Dashboard';
 import AnalyticsDashboard from './features/dashboard/AnalyticsDashboard';
-import InvoiceGenerator from './features/invoices/editor/InvoiceEditorPage';
 import SetupWizard from './features/onboarding/SetupWizard';
 import BranchModal from './features/settings/BranchModal';
 import { useSession } from './features/auth/SessionContext';
@@ -122,6 +122,7 @@ const SecurityPage = lazyView(() => import('./features/settings/security/Securit
 const AcceptInvitePage = lazyView(() => import('./features/auth/AcceptInvitePage'));
 const ClientsView = lazyView(() => import('./features/parties/ClientsView'), 'clients');
 const AdminPage = lazy(() => import('./features/admin/AdminPage'));
+const InvoiceGenerator = lazyView(() => import('./features/invoices/editor/InvoiceEditorPage'), 'new');
 const InventoryView = lazyView(() => import('./features/items/InventoryView'), 'inventory');
 // Vyapar parity Phase 3: godowns, one screen with tabs (/godowns/:tab).
 const GodownsPage = lazyView(() => import('./features/godowns/GodownsPage'), 'godowns');
@@ -200,6 +201,7 @@ function App() {
   // The screen comes from the URL (change 3.1), so refresh, back/forward and copied links land where they should.
   const location = useLocation();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const currentView = viewFromPath(location.pathname);
   const setCurrentView = useCallback((id) => navigate(pathForView(id)), [navigate]);
   const { can, hasFeature } = useEntitlements();
@@ -508,6 +510,7 @@ function App() {
     const loaded = { ...bp };
     delete loaded.id;
     await saveProfile(loaded);
+    queryClient.clear();
     setProfile(loaded);
   };
 
@@ -1116,7 +1119,15 @@ function App() {
                 <Route path={pathForView('backup')} element={<BackupPage key={businessKey} />} />
                 <Route path={pathForView('setup')} element={<SetupPage key={businessKey} />} />
                 <Route path={pathForView('trash')} element={<TrashPage key={businessKey} />} />
-                <Route path="/pos" element={<PosPage key={businessKey} />} />
+                <Route
+                  path="/pos"
+                  element={
+                    <PosPage
+                      key={businessKey}
+                      onExit={() => (location.key !== 'default' ? navigate(-1) : navigate('/'))}
+                    />
+                  }
+                />
                 <Route path="/cash-bank" element={<Navigate to="/cash-bank/accounts" replace />} />
                 <Route path="/cash-bank/:tab" element={<CashBankPage key={businessKey} />} />
                 <Route path={pathForView('verify')} element={<AccountingPage key={`${businessKey}-verify`} initialTab="verify" />} />
@@ -1326,61 +1337,67 @@ function App() {
     </div>
   );
 
+  const isFullscreen = currentView === 'pos';
+
   if (vyapar) {
     return (
-      <AppShell vyapar rail={vyRail}>
+      <AppShell vyapar rail={vyRail} fullscreen={isFullscreen}>
         {showWizard && <SetupWizard onClose={() => setShowWizard(false)} />}
         {updateCorner}
-        <VySidebar
-          nav={vyNav}
-          activeId={vyHere?.leaf.id}
-          onGo={vyGo}
-          badges={{ parties: isLive('overdue') ? notifications.overdue.length : 0 }}
-          rail={vyRail}
-          onToggleRail={toggleVyRail}
-          onOpenAnything={() => setShowPalette(true)}
-          drawerOpen={vyDrawer}
-          onCloseDrawer={() => setVyDrawer(false)}
-          footer={
-            <CompanySwitcher
-              profile={profile}
-              allProfiles={allProfiles}
-              extraBranches={extraBranches}
-              handleSwitchProfile={handleSwitchProfile}
-              handleSwitchBranch={handleSwitchBranch}
-              canManageBranches={canManageBranches}
-              onAddBranch={() => setShowBranchModal(true)}
-              onManage={() => setCurrentView('settings')}
-              onOpen={() => setBranchTick((t) => t + 1)}
-            />
-          }
-        />
-        <div className="vy-main">
-          {installBanner}
-          <VyTopBar
-            profile={profile}
-            crumb={vyHere ? { group: vyHere.group?.label ?? null, label: vyHere.leaf.label } : null}
-            me={me}
-            onSaveBusinessName={saveBusinessName}
-            onEditBusiness={() => navigate('/settings/business')}
-            onSetup={() => (profile?.businessName ? navigate('/settings/business') : setShowWizard(true))}
-            onNew={() => handleNewInvoice(topbarNew.type)}
-            newLabel={topbarNew.label}
-            canWrite={can('invoice:write')}
-            notifTotal={notifTotal}
-            onBell={() => setShowNotifs((v) => !v)}
+        {!isFullscreen && (
+          <VySidebar
+            nav={vyNav}
+            activeId={vyHere?.leaf.id}
             onGo={vyGo}
-            canTeam={can('team:read')}
-            darkMode={darkMode}
-            toggleDark={toggleDark}
-            serverStatus={serverStatus}
-            onSwitchOrg={handleSwitchOrg}
-            signOut={signOut}
-            onClassic={() => setUiMode('classic')}
-            onOpenMenu={() => setVyDrawer(true)}
+            badges={{ parties: isLive('overdue') ? notifications.overdue.length : 0 }}
+            rail={vyRail}
+            onToggleRail={toggleVyRail}
+            onOpenAnything={() => setShowPalette(true)}
+            drawerOpen={vyDrawer}
+            onCloseDrawer={() => setVyDrawer(false)}
+            footer={
+              <CompanySwitcher
+                profile={profile}
+                allProfiles={allProfiles}
+                extraBranches={extraBranches}
+                handleSwitchProfile={handleSwitchProfile}
+                handleSwitchBranch={handleSwitchBranch}
+                canManageBranches={canManageBranches}
+                onAddBranch={() => setShowBranchModal(true)}
+                onManage={() => setCurrentView('settings')}
+                onOpen={() => setBranchTick((t) => t + 1)}
+              />
+            }
           />
+        )}
+        <div className="vy-main">
+          {!isFullscreen && installBanner}
+          {!isFullscreen && (
+            <VyTopBar
+              profile={profile}
+              crumb={vyHere ? { group: vyHere.group?.label ?? null, label: vyHere.leaf.label } : null}
+              me={me}
+              onSaveBusinessName={saveBusinessName}
+              onEditBusiness={() => navigate('/settings/business')}
+              onSetup={() => (profile?.businessName ? navigate('/settings/business') : setShowWizard(true))}
+              onNew={() => handleNewInvoice(topbarNew.type)}
+              newLabel={topbarNew.label}
+              canWrite={can('invoice:write')}
+              notifTotal={notifTotal}
+              onBell={() => setShowNotifs((v) => !v)}
+              onGo={vyGo}
+              canTeam={can('team:read')}
+              darkMode={darkMode}
+              toggleDark={toggleDark}
+              serverStatus={serverStatus}
+              onSwitchOrg={handleSwitchOrg}
+              signOut={signOut}
+              onClassic={() => setUiMode('classic')}
+              onOpenMenu={() => setVyDrawer(true)}
+            />
+          )}
           <div className="main-content">
-            <PlanBanner />
+            {!isFullscreen && <PlanBanner />}
             {screens}
             {currentView === 'dashboard' && <AppFooter />}
           </div>
@@ -1391,50 +1408,54 @@ function App() {
   }
 
   return (
-    <AppShell autoHideSidebar={sidebarAutoHide}>
+    <AppShell autoHideSidebar={sidebarAutoHide} fullscreen={isFullscreen}>
       {showWizard && <SetupWizard onClose={() => setShowWizard(false)} />}
       {updateCorner}
-      <Sidebar
-        me={me}
-        signOut={signOut}
-        handleSwitchOrg={handleSwitchOrg}
-        profile={profile}
-        navItems={navItems}
-        currentView={activeNavId}
-        setCurrentView={setCurrentView}
-        can={can}
-        notifTotal={notifTotal}
-        setShowNotifs={setShowNotifs}
-        darkMode={darkMode}
-        toggleDark={toggleDark}
-        serverStatus={serverStatus}
-        sidebarAutoHide={sidebarAutoHide}
-        toggleSidebarAutoHide={toggleSidebarAutoHide}
-        navOpen={navOpen}
-        setNavOpen={setNavOpen}
-        closeNavAfterPick={closeNavAfterPick}
-      />
-
-      {installBanner}
-      <div className="main-content">
-            <PlanBanner />
-        <TopBar
+      {!isFullscreen && (
+        <Sidebar
+          me={me}
+          signOut={signOut}
+          handleSwitchOrg={handleSwitchOrg}
           profile={profile}
-          allProfiles={allProfiles}
-          extraBranches={extraBranches}
-          showProfileMenu={showProfileMenu}
-          setShowProfileMenu={setShowProfileMenu}
-          profileMenuRef={profileMenuRef}
-          handleSwitchProfile={handleSwitchProfile}
-          handleSwitchBranch={handleSwitchBranch}
-          canManageBranches={canManageBranches}
-          setShowBranchModal={setShowBranchModal}
+          navItems={navItems}
+          currentView={activeNavId}
           setCurrentView={setCurrentView}
-          onNewInvoice={() => handleNewInvoice(topbarNew.type)}
-          newLabel={topbarNew.label}
-          onOpenPalette={() => setShowPalette(true)}
-          canWrite={can('invoice:write')}
+          can={can}
+          notifTotal={notifTotal}
+          setShowNotifs={setShowNotifs}
+          darkMode={darkMode}
+          toggleDark={toggleDark}
+          serverStatus={serverStatus}
+          sidebarAutoHide={sidebarAutoHide}
+          toggleSidebarAutoHide={toggleSidebarAutoHide}
+          navOpen={navOpen}
+          setNavOpen={setNavOpen}
+          closeNavAfterPick={closeNavAfterPick}
         />
+      )}
+
+      {!isFullscreen && installBanner}
+      <div className="main-content">
+        {!isFullscreen && <PlanBanner />}
+        {!isFullscreen && (
+          <TopBar
+            profile={profile}
+            allProfiles={allProfiles}
+            extraBranches={extraBranches}
+            showProfileMenu={showProfileMenu}
+            setShowProfileMenu={setShowProfileMenu}
+            profileMenuRef={profileMenuRef}
+            handleSwitchProfile={handleSwitchProfile}
+            handleSwitchBranch={handleSwitchBranch}
+            canManageBranches={canManageBranches}
+            setShowBranchModal={setShowBranchModal}
+            setCurrentView={setCurrentView}
+            onNewInvoice={() => handleNewInvoice(topbarNew.type)}
+            newLabel={topbarNew.label}
+            onOpenPalette={() => setShowPalette(true)}
+            canWrite={can('invoice:write')}
+          />
+        )}
         {screens}
         {/* Version + ledgora line: Dashboard only, so it never takes space on working screens. */}
         {currentView === 'dashboard' && <AppFooter />}

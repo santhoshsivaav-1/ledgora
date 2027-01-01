@@ -116,7 +116,10 @@ export function createAuth(db: Database, env: AppEnv) {
                 );
               return;
             }
-            await db.insert(schema.userDevices).values({ userId: s.userId, fingerprint, label });
+            await db
+              .insert(schema.userDevices)
+              .values({ userId: s.userId, fingerprint, label })
+              .onConflictDoNothing();
             if (known.length === 0) return;
             const [u] = await db.select().from(user).where(eq(user.id, s.userId));
             if (u && isRealEmail(u.email))

@@ -86,9 +86,22 @@ describe('edit log', () => {
       sql`alter table invoices disable trigger edit_log`,
     ])
       await expect(withTenant(h.db, t.orgId, (tx) => tx.execute(stmt))).rejects.toThrow();
-    // Even the owning role (the migration user, outside row-level security) can not rewrite history.
-    await expect(h.sql`delete from edit_log`).rejects.toThrow(/append-only/);
-    await expect(h.sql`update edit_log set action = 'X'`).rejects.toThrow(/append-only/);
+    // Under FORCE RLS with only SELECT/INSERT policies, UPDATE/DELETE touch 0 rows even for the owner,
+    // and TRUNCATE still hits the append-only trigger directly.
+    for (const stmt of [sql`delete from edit_log`, sql`update edit_log set action = 'X'`]) {
+      const touched = await h.db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('app.org_id', ${t.orgId}, true)`);
+        return tx.execute(sql`${stmt} returning id`);
+      });
+      expect((touched as unknown as unknown[]).length).toBe(0);
+    }
+    let truncMsg = '';
+    try {
+      await h.sql`truncate edit_log`;
+    } catch (e: any) {
+      truncMsg = String(e?.cause?.message ?? e?.message ?? '');
+    }
+    expect(truncMsg).toMatch(/append-only/);
   });
 
   it('each organization sees only its own log; a biller can not read it', async () => {

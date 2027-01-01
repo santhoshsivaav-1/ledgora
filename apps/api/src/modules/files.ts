@@ -17,13 +17,43 @@ import type { Registrar } from '../http.ts';
 import type { Hono } from 'hono';
 import type { Deps } from '../http.ts';
 
-const { files, businesses } = schema;
+const { files, businesses, invoices, purchases, expenses } = schema;
 const LOGO_KINDS: Record<string, 'logoFileId' | 'signatureFileId' | 'stampFileId'> = {
   logo: 'logoFileId',
   signature: 'signatureFileId',
   stamp: 'stampFileId',
 };
 const safeName = (n: string) => n.replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+const safeHeaderFileName = (n: string) =>
+  n
+    .replace(/[\r\n";\\]/g, '_')
+    .trim()
+    .slice(0, 120) || 'download';
+
+async function assertOwnerInScope(
+  tx: Parameters<Parameters<Registrar['route']>[0]['handler']>[0]['tx'],
+  ownerType: string | null | undefined,
+  ownerId: string | null | undefined,
+) {
+  if (!ownerType || !ownerId) return;
+  const table =
+    ownerType === 'business'
+      ? businesses
+      : ownerType === 'invoice'
+        ? invoices
+        : ownerType === 'purchase'
+          ? purchases
+          : ownerType === 'expense'
+            ? expenses
+            : null;
+  if (!table) return;
+  const [found] = await tx
+    .select({ id: table.id })
+    .from(table)
+    .where(and(eq(table.id, ownerId), isNull(table.deletedAt)))
+    .limit(1);
+  if (!found) throw notFound('Owner record');
+}
 
 const out = (f: typeof files.$inferSelect) => ({
   id: f.id,
@@ -45,6 +75,7 @@ export function filesModule({ route }: Registrar) {
     response: uploadUrl,
     status: 201,
     handler: async ({ tx, orgId, body, deps }) => {
+      await assertOwnerInScope(tx, body.ownerType, body.ownerId);
       const id = randomUUID();
       const key = `${orgId}/${body.kind}/${id}-${safeName(body.fileName)}`;
       await tx.insert(files).values({
@@ -188,7 +219,7 @@ export function localFileEndpoints(app: Hono, { storage }: Deps) {
     }
     const bytes = await storage.get(key);
     if (!bytes) throw notFound('File');
-    const name = (c.req.query('name') ?? 'download').replace(/"/g, '');
+    const name = safeHeaderFileName(c.req.query('name') ?? 'download');
     return c.body(bytes as unknown as ArrayBuffer, 200, {
       'content-type': 'application/octet-stream',
       'content-disposition': `attachment; filename="${name}"`,

@@ -5,7 +5,7 @@ import { and, desc, eq, gte, lte } from 'drizzle-orm';
 import { sql } from 'drizzle-orm';
 import { schema, withTenant, type Database } from '@ledgora/db';
 import type { AppEnv } from '../env.ts';
-import { sendMail } from '../mail/index.ts';
+import { sendMailResult } from '../mail/index.ts';
 import { trialEndedMail, trialEndingMail } from '../mail/templates.ts';
 import { trialNotice } from './invoice.ts';
 
@@ -41,7 +41,8 @@ export async function runTrialMail(db: Database, env: AppEnv, now = new Date(), 
         .select()
         .from(subscriptions)
         .orderBy(desc(subscriptions.createdAt))
-        .limit(1);
+        .limit(1)
+        .for('update');
       if (!sub) return null;
       const k = trialNotice(
         { status: sub.status, trialEndsAt: sub.trialEndsAt, notices: sub.notices ?? [] },
@@ -65,12 +66,30 @@ export async function runTrialMail(db: Database, env: AppEnv, now = new Date(), 
     if (!owner) continue;
     const url = `${env.APP_URL}/settings/billing`;
     const days = Math.max(1, Math.ceil((kind.endsAt.getTime() - now.getTime()) / 86_400_000));
-    await sendMail(
+    const mailRes = await sendMailResult(
       env,
       kind.k === 'trial_ended'
         ? trialEndedMail(owner.email, owner.name, url)
         : trialEndingMail(owner.email, owner.name, kind.k === 'trial_1d' ? 1 : days, url),
     );
+    if (!mailRes.ok) {
+      // Remove the notice marker so the next hourly tick retries cleanly.
+      await withTenant(db, orgId, async (tx) => {
+        const [sub] = await tx
+          .select()
+          .from(subscriptions)
+          .orderBy(desc(subscriptions.createdAt))
+          .limit(1)
+          .for('update');
+        if (sub) {
+          await tx
+            .update(subscriptions)
+            .set({ notices: (sub.notices ?? []).filter((n) => n !== kind.k) })
+            .where(eq(subscriptions.id, sub.id));
+        }
+      });
+      continue;
+    }
     sent++;
   }
   return sent;

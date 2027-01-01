@@ -1,5 +1,7 @@
 /* Point of Sale (P12). Reads the shared tokens only. */
 .pos { display: grid; grid-template-rows: auto 1fr; gap: 0.6rem; height: calc(100vh - 7rem); min-height: 520px; }
+.vy-fullscreen .pos, .app-fullscreen .pos { height: calc(100vh - 1.5rem); }
+.pos-exit-btn { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.25rem 0.6rem; font-size: 0.8rem; flex-shrink: 0; }
 .pos-tabs { display: flex; gap: 0.35rem; align-items: center; flex-wrap: nowrap; overflow-x: auto; }
 .pos-tab { display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.7rem; border: 1px solid var(--border-color); border-radius: 8px 8px 0 0; background: var(--bg-secondary); color: var(--text-secondary); cursor: pointer; white-space: nowrap; font-size: 0.85rem; }
 .pos-tab[aria-selected='true'] { background: var(--card-bg); color: var(--text); border-bottom-color: transparent; font-weight: 600; box-shadow: inset 0 2px 0 var(--primary); }
@@ -35,4 +37,4 @@
 .pos-bad { color: var(--danger, #dc2626); font-size: 0.82rem; }
 .pos-save { display: grid; gap: 0.4rem; margin-top: auto; }
 .pos-save .btn { padding: 0.7rem; font-size: 1rem; }
-@media (max-width: 960px) { .pos { height: auto; } .pos-main { grid-template-columns: 1fr; } .pos-keys { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 960px) { .pos, .vy-fullscreen .pos, .app-fullscreen .pos { height: auto; } .pos-main { grid-template-columns: 1fr; } .pos-keys { grid-template-columns: repeat(2, 1fr); } }

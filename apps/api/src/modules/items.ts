@@ -144,7 +144,7 @@ export function itemsModule({ route }: Registrar) {
         .where(eq(items.id, params.id))
         .returning();
       await audit(tx, orgId, 'item.update', 'item', row.id, { before, after: row });
-      return toItem(row, (await stockFor(tx, [row.id])).get(row.id) ?? 0);
+      return toItem(row, (await stockFor(tx, [row.id])).get(row.id) ?? 0, auth.hideCost);
     },
   });
 
@@ -175,7 +175,7 @@ export function itemsModule({ route }: Registrar) {
     params: idParam,
     body: stockAdjustInput,
     response: item,
-    handler: async ({ tx, orgId, params, body }) => {
+    handler: async ({ tx, orgId, params, body, auth }) => {
       const [row] = await tx
         .select()
         .from(items)
@@ -189,7 +189,7 @@ export function itemsModule({ route }: Registrar) {
         note: body.note,
       });
       await audit(tx, orgId, 'item.stock', 'item', row.id, { after: body });
-      return toItem(row, (await stockFor(tx, [row.id])).get(row.id) ?? 0);
+      return toItem(row, (await stockFor(tx, [row.id])).get(row.id) ?? 0, auth.hideCost);
     },
   });
 

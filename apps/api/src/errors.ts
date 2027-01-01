@@ -31,6 +31,7 @@ const STATUS: Record<Code, number> = {
   // SaaS plans: the organization's plan does not include this, or a plan limit is reached.
   payment_required: 402,
   too_many_requests: 429,
+  dependency_unavailable: 503,
   internal: 500,
 };
 
@@ -63,7 +64,10 @@ function fromPostgres(err: unknown): AppError | null {
   const e = err as { code?: string; constraint_name?: string; cause?: unknown };
   const pg = (e?.cause ?? e) as { code?: string; constraint_name?: string };
   if (pg?.code === '23505') {
-    if (pg.constraint_name === 'invoices_live_number') {
+    if (
+      pg.constraint_name === 'invoices_live_number' ||
+      pg.constraint_name === 'documents_live_key'
+    ) {
       return new AppError('duplicate_number', 'An invoice with this number already exists');
     }
     if (pg.constraint_name === 'party_groups_org_name') {

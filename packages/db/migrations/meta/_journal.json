@@ -288,6 +288,20 @@
       "when": 1794905342899,
       "tag": "0040_boring_toxin",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798791823000,
+      "tag": "0041_isolation_and_billing_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1798792326000,
+      "tag": "0042_platform_idempotency_versioning",
+      "breakpoints": true
     }
   ]
 }

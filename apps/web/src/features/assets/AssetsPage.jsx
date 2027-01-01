@@ -227,7 +227,7 @@ function Depreciation({ businessId, fy, refreshKey }) {
     assetSchedule(businessId, fy).then(setS, setError);
   }, [businessId, fy]);
   useEffect(load, [load, refreshKey]);
-  if (error) return <ErrorState error={error} />;
+  if (error) return <ErrorState message={error?.message || String(error)} onRetry={() => { setError(null); load(); }} />;
   if (!s) return <LoadingState />;
   const post = async () => {
     setBusy(true);
@@ -419,7 +419,7 @@ export default function AssetsPage() {
       setBusinessId((list.find((b) => b.isDefault) || list[0])?.id ?? '');
     }, setError);
   }, []);
-  if (error) return <ErrorState error={error} />;
+  if (error) return <ErrorState message={error?.message || String(error)} />;
   if (!businesses) return <LoadingState />;
   const y = Number(fy.slice(0, 4));
   return (

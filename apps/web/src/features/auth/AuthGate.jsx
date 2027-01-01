@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { getStartup, signOut as apiSignOut } from '../../services/session';
 import { apiClient, configureApiClient, forgetReads, rememberRead } from '../../lib/apiClient';
 import { flushPrintSettings } from '../print/printSettingsStore';
@@ -26,6 +27,7 @@ const ENDED_KEY = 'ledgora_plan_ended_seen';
 const flag = (k) => { try { return localStorage.getItem(k) === '1'; } catch { return false; } };
 const seen = (k) => { try { return sessionStorage.getItem(k) === '1'; } catch { return false; } };
 export default function AuthGate({ children }) {
+  const queryClient = useQueryClient();
   const [phase, setPhase] = useState('loading'); // loading | error | out | plans | onboarding | guide | ended | in | admin
   const [me, setMe] = useState(null);
   const [onboarding, setOnboarding] = useState(null);
@@ -76,11 +78,12 @@ export default function AuthGate({ children }) {
         // The session ended: the offline copy of billing data must not outlive it on a shared computer.
         try { caches?.delete('api-cache'); } catch { /* no Cache API */ }
         forgetReads();
+        queryClient.clear();
         setMe(null);
         setPhase('out');
       },
     });
-  }, []);
+  }, [queryClient]);
 
   const signOut = useCallback(async () => {
     await flushMirroredPrefs(); // while the session is still valid
@@ -91,10 +94,12 @@ export default function AuthGate({ children }) {
     clearMirroredPrefs();
     // The offline copy of the last user's billing data goes too, so the next person on this browser cannot read it.
     try { await caches?.delete('api-cache'); } catch { /* no Cache API */ }
+    forgetReads();
+    queryClient.clear();
     setMe(null);
     setOnboarding(null);
     setPhase('out');
-  }, []);
+  }, [queryClient]);
 
   const value = useMemo(() => ({ me, signOut, refresh }), [me, signOut, refresh]);
 

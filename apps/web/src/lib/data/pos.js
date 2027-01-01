@@ -11,7 +11,7 @@ export const posItems = async (businessId, q, limit = 20) => (await apiClient.ge
 export const posCustomers = async (businessId, q = '') => (await apiClient.get(`/v1/pos/customers?${qs({ businessId, q })}`)).data;
 export const saveSale = (body) => apiClient.post('/v1/pos/sales', body);
 export const getInvoice = (id) => apiClient.get(`/v1/invoices/${encodeURIComponent(id)}`);
-export const recentBills = async (businessId, limit = 15) => (await apiClient.get(`/v1/invoices?${qs({ limit })}`)).data.filter((b) => !businessId || b.businessId === businessId);
+export const recentBills = async (businessId, limit = 15) => (await apiClient.get(`/v1/invoices?${qs({ limit, businessId })}`)).data;
 export const cancelBill = (id) => apiClient.post(`/v1/invoices/${encodeURIComponent(id)}/cancel`, {});
 
 export const createPosItem = (body) => apiClient.post('/v1/items', body);

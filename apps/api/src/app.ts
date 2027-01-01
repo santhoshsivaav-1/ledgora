@@ -68,16 +68,21 @@ export function createApp(base: Omit<Deps, 'auth'>) {
   app.onError(errorHandler);
   app.notFound(notFoundHandler);
   applySecurity(app, deps.env);
-  // How long the API took, on every answer (Server-Timing shows in the browser's network panel), and a log line for the slow
-  // ones, so a slow screen can be traced to its call in minutes.
+  // Propagate a correlation id and measure request latency (Server-Timing + [slow] warning).
   app.use('/v1/*', async (c, next) => {
     const t0 = performance.now();
+    const incoming = c.req.header('x-correlation-id');
+    const corrId =
+      incoming && incoming.length <= 100 && /^[\w\-.:]+$/.test(incoming)
+        ? incoming
+        : crypto.randomUUID();
+    c.header('x-correlation-id', corrId);
     await next();
     const ms = performance.now() - t0;
     c.header('Server-Timing', `app;dur=${ms.toFixed(1)}`);
     const limit = deps.env.SLOW_REQUEST_MS;
     if (limit > 0 && ms > limit)
-      console.warn(`[slow] ${c.req.method} ${c.req.path} ${Math.round(ms)}ms`);
+      console.warn(`[slow] [${corrId}] ${c.req.method} ${c.req.path} ${Math.round(ms)}ms`);
   });
 
   // v1.10.81 — gzip the JSON answers above 1 KB (hono's compress middleware;
@@ -94,14 +99,37 @@ export function createApp(base: Omit<Deps, 'auth'>) {
     if (c.req.method !== 'GET') forgetSessions();
     return res;
   });
-  // Any write may change a role, a member or a business assignment: drop the short-lived member cache with it.
+  // Drop the short-lived member cache only on routes that actually alter memberships, roles, businesses, or organizations.
+  const MEMBER_WRITE_PREFIXES = [
+    '/v1/members',
+    '/v1/roles',
+    '/v1/invitations',
+    '/v1/businesses',
+    '/v1/organizations',
+    '/v1/account',
+    '/v1/onboarding',
+  ];
   app.use('/v1/*', async (c, next) => {
     await next();
-    if (c.req.method !== 'GET') forgetMembers();
+    if (c.req.method !== 'GET' && MEMBER_WRITE_PREFIXES.some((p) => c.req.path.startsWith(p)))
+      forgetMembers();
   });
 
   const reg = createRegistrar(app, deps);
   const { route } = reg;
+
+  // Separate liveness and readiness probes for orchestrators.
+  app.get('/livez', (c) =>
+    c.json({ status: 'ok', uptimeSeconds: Math.round((Date.now() - startedAt) / 1000) }),
+  );
+  app.get('/readyz', async (c) => {
+    try {
+      await deps.db.execute(sql`select 1`);
+      return c.json({ status: 'ready', db: true });
+    } catch {
+      return c.json({ status: 'not_ready', db: false }, 503);
+    }
+  });
 
   route({
     method: 'get',

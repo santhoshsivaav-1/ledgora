@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { schema, type Tx } from '@ledgora/db';
 import {
@@ -16,8 +16,9 @@ import { descendantIds } from '@ledgora/tax-engine';
 import { audit } from '../audit.ts';
 import { AppError, notFound } from '../errors.ts';
 import { listPage, stamps, type Registrar } from '../http.ts';
+import { partyOutstanding } from './saleRules.ts';
 
-const { parties, partyGroups, invoices, payments, paymentAllocations } = schema;
+const { parties, partyGroups, payments, paymentAllocations } = schema;
 
 export const toParty = (r: typeof parties.$inferSelect): Party => ({
   id: r.id,
@@ -202,31 +203,36 @@ export function partiesModule({ route }: Registrar) {
         .from(parties)
         .where(and(eq(parties.id, params.id), isNull(parties.deletedAt)));
       if (!p) throw notFound('Party');
-      const [due] = await tx
+      const netOutstanding = await partyOutstanding(tx, params.id);
+      const [paid] = await tx
         .select({
-          v: sql<number>`coalesce(sum(${invoices.total} - ${invoices.paidAmount}), 0)::float8`,
+          v: sql<number>`coalesce(sum(${payments.amount} + ${payments.discountAmount} + ${payments.tdsAmount}), 0)::float8`,
         })
-        .from(invoices)
+        .from(payments)
         .where(
           and(
-            eq(invoices.partyId, params.id),
-            isNull(invoices.deletedAt),
-            ne(invoices.status, 'cancelled'),
-            inArray(invoices.invoiceType, ['tax-invoice', 'bill-of-supply', 'composition']),
+            eq(payments.partyId, params.id),
+            eq(payments.direction, 'in'),
+            isNull(payments.deletedAt),
           ),
         );
-      const [paid] = await tx
-        .select({ v: sql<number>`coalesce(sum(${payments.amount}), 0)::float8` })
-        .from(payments)
-        .where(and(eq(payments.partyId, params.id), isNull(payments.deletedAt)));
       const [alloc] = await tx
         .select({ v: sql<number>`coalesce(sum(${paymentAllocations.amount}), 0)::float8` })
         .from(paymentAllocations)
         .innerJoin(payments, eq(payments.id, paymentAllocations.paymentId))
-        .where(and(eq(payments.partyId, params.id), isNull(payments.deletedAt)));
+        .where(
+          and(
+            eq(payments.partyId, params.id),
+            eq(payments.direction, 'in'),
+            isNull(payments.deletedAt),
+            isNull(paymentAllocations.deletedAt),
+          ),
+        );
+      const credit = Math.max(0, Math.round((paid.v - alloc.v) * 100) / 100);
+      // Report gross unpaid outstanding and unapplied credit separately (so net = outstanding - credit === partyOutstanding).
       return {
-        outstanding: Math.round(due.v * 100) / 100,
-        credit: Math.round((paid.v - alloc.v) * 100) / 100,
+        outstanding: Math.max(0, Math.round((netOutstanding + credit) * 100) / 100),
+        credit,
       };
     },
   });

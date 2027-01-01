@@ -56,6 +56,20 @@ async function find(tx: Tx, id: string) {
 
 /** Permanently removes one trashed row and the rows that only exist because of it. */
 async function purgeOne(tx: Tx, type: keyof typeof KINDS, id: string) {
+  if (type === 'invoice' || type === 'purchase' || type === 'expense') {
+    // Never hard-delete a record whose postings live in the append-only accounting ledger.
+    const [posted] = await tx
+      .select({ id: s.ledgerEntries.id })
+      .from(s.ledgerEntries)
+      .where(and(eq(s.ledgerEntries.refType, type), eq(s.ledgerEntries.refId, id)))
+      .limit(1);
+    if (posted) {
+      throw new AppError(
+        'conflict',
+        'This record has posted accounting entries and cannot be deleted permanently.',
+      );
+    }
+  }
   if (type === 'invoice') {
     await tx.delete(s.paymentAllocations).where(eq(s.paymentAllocations.invoiceId, id));
     await tx
@@ -177,10 +191,19 @@ export async function restoreOne(
       .update(s.stockMovements)
       .set({ deletedAt: null })
       .where(and(eq(s.stockMovements.refType, 'purchase'), eq(s.stockMovements.refId, id)));
+    await tx
+      .update(s.payments)
+      .set({ deletedAt: null })
+      .where(and(eq(s.payments.purchaseId, id), eq(s.payments.source, 'purchase_inline')));
+    await tx
+      .update(s.paymentAllocations)
+      .set({ deletedAt: null })
+      .where(eq(s.paymentAllocations.purchaseId, id));
   }
   // Phase 4: a restored document is posted again (its postings were reversed when it was trashed).
-  if (type === 'invoice' || type === 'purchase' || type === 'expense')
+  if (type === 'invoice' || type === 'purchase' || type === 'expense') {
     await syncLedger(tx, orgId, type, id);
+  }
   await audit(tx, orgId, `${type}.restore`, type, id);
   return type;
 }
@@ -264,11 +287,14 @@ export function trashModule({ route }: Registrar) {
     summary: 'Delete a trashed record for good',
     params: idParam,
     response: okBody,
-    handler: async ({ tx, orgId, params }) => {
+    handler: async ({ tx, orgId, auth, params }) => {
+      if (auth.role !== 'owner')
+        throw new AppError('forbidden', 'Only the owner can delete records permanently');
       const type = await find(tx, params.id);
       try {
         await tx.transaction((sp) => purgeOne(sp, type, params.id));
-      } catch {
+      } catch (e) {
+        if (e instanceof AppError) throw e;
         throw new AppError(
           'conflict',
           'Other records still refer to this one, so it can not be deleted for good',

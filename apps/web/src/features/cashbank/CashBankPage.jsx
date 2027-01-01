@@ -7,7 +7,7 @@ import { TabStrip } from '../../components/ui/Tabs';
 import { StatusChip } from '../../components/ui/Display';
 import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States';
 import { toast } from '../../components/ui/Toast';
-import { confirmAction } from '../../components/ui/ConfirmModal';
+import { confirmAction, promptAction } from '../../components/ui/ConfirmModal';
 import { formatCurrency, localToday } from '../../utils';
 import { apiClient } from '../../lib/apiClient';
 import { listBusinesses } from '../../lib/data/accounting';
@@ -878,7 +878,12 @@ function Reconcile({ businessId }) {
     } catch (e) { toast(errText(e), 'error'); }
   };
   const ignore = async (i) => {
-    const why = window.prompt('Why leave this row out? (optional)') ?? null;
+    const why = await promptAction({
+      title: 'Ignore statement row?',
+      message: 'Why leave this row out? (optional)',
+      placeholder: 'Reason (optional)',
+      confirmLabel: 'Ignore row',
+    });
     if (why === null) return;
     try { await ignoreStatementRows(bankId, [{ hash: result.hashes[i], statementDate: stmt.rows[i].date, reason: why }]); await rematch(stmt.rows, ticked); } catch (e) { toast(errText(e), 'error'); }
   };

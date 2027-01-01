@@ -361,9 +361,8 @@ describe('P4-S3 posting wiring', () => {
     expect((await pt.call('DELETE', `/v1/purchases/${car.body.id}`)).status).toBe(200);
     expect(await closing(pt, '2000', s)).toBe(-(100000 - 100));
     expect((await pt.call('POST', `/v1/trash/${car.body.id}/restore`)).status).toBe(200);
-    // Trashing a bill removes the payments made with it for good (Phase 3), so the restored bill is unpaid again, and the
-    // ledger agrees with the documents.
-    expect(await closing(pt, '2000', s)).toBe(-(1398 + (100000 - 100)));
+    // Soft-deleted inline payments restore with the bill so the ₹500 paid stays applied and the ledger agrees.
+    expect(await closing(pt, '2000', s)).toBe(-(1398 - 500 + (100000 - 100)));
     expect((await trial(pt)).balanced).toBe(true);
   });
 

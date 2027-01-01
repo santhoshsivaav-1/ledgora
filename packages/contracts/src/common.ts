@@ -38,6 +38,7 @@ export const ERROR_CODES = [
   'over_conversion',
   'payment_required',
   'too_many_requests',
+  'dependency_unavailable',
   'internal',
 ] as const;
 export const errorBody = z.object({

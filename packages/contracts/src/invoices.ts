@@ -189,6 +189,7 @@ export const invoice = invoiceSummary.extend({
 export type Invoice = z.infer<typeof invoice>;
 
 export const invoiceListQuery = z.object({
+  businessId: uuid.optional(),
   status: z.enum(INVOICE_STATUSES).optional(),
   type: z.enum(INVOICE_TYPES).optional(),
   partyId: uuid.optional(),

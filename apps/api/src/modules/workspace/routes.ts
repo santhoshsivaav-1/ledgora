@@ -230,6 +230,8 @@ export function workspaceModule({ route }: Registrar) {
           await audit(tx, orgId, 'bills.trash', 'bills', null, { before: { id: params.id } });
           return { success: true as const, trashed: true };
         }
+        if (auth.role !== 'owner')
+          throw new AppError('forbidden', 'Only the owner can delete bills permanently');
       }
       await tx.delete(documents).where(eq(documents.id, doc.id));
       await syncWorkspaceDoc(tx, orgId, params.collection, doc.id, null, doc.data as Doc);
@@ -538,7 +540,9 @@ export function workspaceModule({ route }: Registrar) {
     summary: 'Delete a trashed bill for good',
     params: z.object({ id: z.string() }),
     response: ok,
-    handler: async ({ tx, orgId, params }) => {
+    handler: async ({ tx, orgId, auth, params }) => {
+      if (auth.role !== 'owner')
+        throw new AppError('forbidden', 'Only the owner can delete trashed bills permanently');
       await tx
         .delete(documents)
         .where(

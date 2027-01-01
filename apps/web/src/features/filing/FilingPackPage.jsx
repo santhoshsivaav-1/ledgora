@@ -279,6 +279,9 @@ export default function FilingPackPage() {
               <button className="btn btn-secondary" onClick={reopen} disabled={busy}>Reopen</button>
             )}
           </div>
+          {pack.status !== 'filed' && pack.kind !== 'ims' && (
+            <p className="ui-help"><strong>Worksheet — not filed.</strong> Verify with your CA and record the portal ARN once actually submitted.</p>
+          )}
           {pack.gspReference && <p className="ui-help">Sent through your GST service provider{gsp?.sandbox ? ' (sandbox: nothing reached the real portal)' : ''}, reference <code>{pack.gspReference}</code>. When the portal says it is filed, the ARN is recorded for you.</p>}
           {pack.status === 'ready' && pack.reviewRequired && (
             <p className="ui-help">This return went to review once, so it needs the CA's approval before it is recorded as filed.</p>

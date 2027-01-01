@@ -16,8 +16,9 @@ import { deviceLabel } from '../auth/device.ts';
 import { listPage, type Deps, type Registrar } from '../http.ts';
 import type { AuthContext } from '../middleware/context.ts';
 import { rulesOfRole } from '../middleware/permission.ts';
+import { forgetSessions } from '../middleware/session.ts';
 
-import { isPlatformAdmin } from './platform.ts';
+import { isPlatformOperator } from './platform.ts';
 const { member, organizations, session, memberBusinesses, subscriptions, auditLog } = schema;
 
 /** Who the person is, their organizations, role, permissions and plan: `/v1/me`, and the first part of `/v1/bootstrap`. */
@@ -51,7 +52,7 @@ export async function buildMe(deps: Deps, auth: AuthContext) {
       twoFactorEnabled: auth.user.twoFactorEnabled,
     },
     organization: { id: current.id, name: current.name },
-    platformAdmin: isPlatformAdmin(deps.env, auth.user),
+    platformAdmin: await isPlatformOperator(deps, auth.user),
     role,
     ...(await (async () => {
       const rules = await rulesOfRole(deps.db, current.id, role);
@@ -173,6 +174,7 @@ export function accountModule({ route }: Registrar) {
         .where(and(eq(session.id, params.id), eq(session.userId, auth.user.id)))
         .returning({ id: session.id });
       if (!gone.length) throw notFound('Session');
+      forgetSessions();
       return { ok: true };
     },
   });
@@ -190,6 +192,7 @@ export function accountModule({ route }: Registrar) {
         ? eq(session.userId, auth.user.id)
         : and(eq(session.userId, auth.user.id), ne(session.id, auth.sessionId));
       const gone = await deps.db.delete(session).where(where).returning({ id: session.id });
+      if (gone.length) forgetSessions();
       return { revoked: gone.length };
     },
   });

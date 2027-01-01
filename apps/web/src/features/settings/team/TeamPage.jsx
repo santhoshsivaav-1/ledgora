@@ -93,7 +93,7 @@ export default function TeamPage() {
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <Can do="team:manage">
-                        <button type="button" className="btn btn-secondary" onClick={async () => { if (await confirmAction({ title: 'Remove member', message: `${m.name} will lose access to this business.`, confirmLabel: 'Remove', danger: true })) remove.mutate(m.id); }}>Remove</button>
+                        <button type="button" className="btn btn-secondary" onClick={async () => { if (await confirmAction({ title: 'Remove member', message: `${m.name} will lose access to this business.`, confirmLabel: 'Remove', tone: 'danger' })) remove.mutate(m.id); }}>Remove</button>
                       </Can>
                     </td>
                   </tr>

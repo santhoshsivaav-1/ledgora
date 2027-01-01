@@ -56,6 +56,7 @@ export function authUrl(
 export async function exchangeCode(env: AppEnv, code: string, f: F = fetch) {
   const res = await f(TOKEN, {
     method: 'POST',
+    signal: AbortSignal.timeout(15_000),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       code,
@@ -84,6 +85,7 @@ export async function exchangeCode(env: AppEnv, code: string, f: F = fetch) {
 export async function accessToken(env: AppEnv, refreshToken: string, f: F = fetch) {
   const res = await f(TOKEN, {
     method: 'POST',
+    signal: AbortSignal.timeout(15_000),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       refresh_token: refreshToken,
@@ -104,6 +106,7 @@ export async function ensureFolder(token: string, existing: string | null, f: F 
   }
   const res = await f(`${API}/files?fields=id`, {
     method: 'POST',
+    signal: AbortSignal.timeout(15_000),
     headers: { ...auth(token), 'content-type': 'application/json' },
     body: JSON.stringify({
       name: 'Ledgora Backups',
@@ -130,6 +133,7 @@ export async function upload(
   ]);
   const res = await f(`${UPLOAD}/files?uploadType=multipart&fields=id`, {
     method: 'POST',
+    signal: AbortSignal.timeout(30_000),
     headers: { ...auth(token), 'content-type': `multipart/related; boundary=${boundary}` },
     body,
   });
@@ -137,7 +141,11 @@ export async function upload(
 }
 
 export async function removeFile(token: string, fileId: string, f: F = fetch) {
-  const res = await f(`${API}/files/${fileId}`, { method: 'DELETE', headers: auth(token) });
+  const res = await f(`${API}/files/${fileId}`, {
+    method: 'DELETE',
+    signal: AbortSignal.timeout(15_000),
+    headers: auth(token),
+  });
   if (!res.ok && res.status !== 404)
     throw new DriveError(`Deleting from Drive failed (${res.status})`, res.status);
 }
@@ -145,5 +153,6 @@ export async function removeFile(token: string, fileId: string, f: F = fetch) {
 export async function revoke(refreshToken: string, f: F = fetch) {
   await f(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refreshToken)}`, {
     method: 'POST',
+    signal: AbortSignal.timeout(10_000),
   }).catch(() => {});
 }

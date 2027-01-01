@@ -206,10 +206,17 @@ async function findDuplicate(
   const rows = await tx
     .select()
     .from(purchases)
-    .where(and(eq(purchases.docType, 'bill'), isNull(purchases.deletedAt)));
-  const candidates = rows
-    .filter((b) => !o.supplierId || !b.supplierId || b.supplierId === o.supplierId)
-    .map((b) => ({ ...b, date: b.purchaseDate }));
+    .where(
+      and(
+        eq(purchases.docType, 'bill'),
+        isNull(purchases.deletedAt),
+        o.supplierId ? eq(purchases.supplierId, o.supplierId) : undefined,
+        o.billNo
+          ? sql`lower(regexp_replace(${purchases.invoiceNumber}, '[^a-zA-Z0-9]', '', 'g')) = lower(regexp_replace(${o.billNo}, '[^a-zA-Z0-9]', '', 'g'))`
+          : undefined,
+      ),
+    );
+  const candidates = rows.map((b) => ({ ...b, date: b.purchaseDate }));
   return duplicateBill(candidates, {
     supplierGstin: o.supplierGstin,
     supplierName,
@@ -428,10 +435,12 @@ export async function createPurchase(
       await tx.delete(paymentAllocations).where(inArray(paymentAllocations.paymentId, ownIds));
       await tx.delete(payments).where(inArray(payments.id, ownIds));
     }
-    const advances = await tx
-      .select({ id: payments.id })
-      .from(payments)
-      .where(eq(payments.source, 'po_advance'));
+    const advances = existing.poId
+      ? await tx
+          .select({ id: payments.id })
+          .from(payments)
+          .where(and(eq(payments.source, 'po_advance'), eq(payments.purchaseId, existing.poId)))
+      : [];
     if (advances.length)
       await tx.delete(paymentAllocations).where(
         and(
@@ -591,7 +600,25 @@ export function purchasesModule({ route }: Registrar) {
         searchColumns: [purchases.supplierName, purchases.invoiceNumber, purchases.number],
       });
       const out: Purchase[] = [];
-      for (const r of res.data) out.push(toPurchase(r, await linesOf(tx, r.id)));
+      if (res.data.length) {
+        const allLines = await tx
+          .select()
+          .from(purchaseLines)
+          .where(
+            inArray(
+              purchaseLines.purchaseId,
+              res.data.map((r) => r.id),
+            ),
+          )
+          .orderBy(purchaseLines.createdAt, purchaseLines.id);
+        const byPurchase = new Map<string, LineRow[]>();
+        for (const l of allLines) {
+          const list = byPurchase.get(l.purchaseId) ?? [];
+          list.push(l);
+          byPurchase.set(l.purchaseId, list);
+        }
+        for (const r of res.data) out.push(toPurchase(r, byPurchase.get(r.id) ?? []));
+      }
       return { data: out, nextCursor: res.nextCursor };
     },
   });
@@ -732,6 +759,24 @@ export function purchasesModule({ route }: Registrar) {
           current.purchaseDate,
           c.req.header('x-override-reason'),
         );
+      if (current && current.docType === 'bill') {
+        const [dn] = await tx
+          .select({ id: purchases.id })
+          .from(purchases)
+          .where(
+            and(
+              eq(purchases.againstPurchaseId, current.id),
+              eq(purchases.docType, 'debit-note'),
+              isNull(purchases.deletedAt),
+            ),
+          )
+          .limit(1);
+        if (dn)
+          throw new AppError(
+            'conflict',
+            'Delete the debit notes against this bill before deleting it.',
+          );
+      }
       const [row] = await tx
         .update(purchases)
         .set({ deletedAt: new Date() })
@@ -749,8 +794,9 @@ export function purchasesModule({ route }: Registrar) {
             isNull(stockMovements.deletedAt),
           ),
         );
-      // Payments made with the bill and a debit note's refund belong to it and go; separate Payment Out vouchers that
-      // paid it stay, their allocation to this bill is released (the money becomes the supplier's advance).
+      // Soft-delete payments made with the bill so restoring from trash restores them; separate Payment Out vouchers
+      // stay active and their allocation to this bill is released (money becomes supplier advance).
+      const nowDeleted = new Date();
       const own = await tx
         .select({ id: payments.id })
         .from(payments)
@@ -758,14 +804,31 @@ export function purchasesModule({ route }: Registrar) {
           and(
             eq(payments.purchaseId, row.id),
             inArray(payments.source, ['purchase_inline', 'debit_note_refund']),
+            isNull(payments.deletedAt),
           ),
         );
       const ownIds = own.map((p) => p.id);
       if (ownIds.length) {
-        await tx.delete(paymentAllocations).where(inArray(paymentAllocations.paymentId, ownIds));
-        await tx.delete(payments).where(inArray(payments.id, ownIds));
+        await tx
+          .update(paymentAllocations)
+          .set({ deletedAt: nowDeleted })
+          .where(
+            and(
+              inArray(paymentAllocations.paymentId, ownIds),
+              isNull(paymentAllocations.deletedAt),
+            ),
+          );
+        await tx
+          .update(payments)
+          .set({ deletedAt: nowDeleted })
+          .where(inArray(payments.id, ownIds));
       }
-      await tx.delete(paymentAllocations).where(eq(paymentAllocations.purchaseId, row.id));
+      await tx
+        .update(paymentAllocations)
+        .set({ deletedAt: nowDeleted })
+        .where(
+          and(eq(paymentAllocations.purchaseId, row.id), isNull(paymentAllocations.deletedAt)),
+        );
       await refreshPurchases(tx, [row.againstPurchaseId]);
       await refreshOrder(tx, row.poId);
       await syncLedger(tx, orgId, 'purchase', row.id);
@@ -916,6 +979,8 @@ export function purchasesModule({ route }: Registrar) {
         .select()
         .from(expenses)
         .where(and(eq(expenses.id, params.id), isNull(expenses.deletedAt)));
+      if (old && old.businessId !== body.businessId)
+        throw new AppError('unprocessable', 'An expense cannot be moved to another business');
       if (old) await guardPeriod(tx, orgId, auth, old.businessId, old.expenseDate, why);
       await guardPeriod(tx, orgId, auth, body.businessId, body.expenseDate, why);
       const values = await expenseValues(tx, body);

@@ -55,7 +55,7 @@ describe('roles', () => {
       permissions: ['billing:manage', 'invoice:read', 'bogus:x'],
     });
     expect(r.body.permissions).toEqual(['invoice:read']);
-    expect((await t.call('PUT', '/v1/roles/nobody', { permissions: [] })).status).toBe(403);
+    expect((await t.call('PUT', '/v1/roles/nobody', { permissions: [] })).status).toBe(404);
   });
 });
 

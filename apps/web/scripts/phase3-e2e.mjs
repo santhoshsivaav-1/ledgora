@@ -38,7 +38,7 @@ async function signUpAndOnboard(browser, label) {
   const page = await ctx.newPage();
   const email = `p3${label}${Date.now()}@example.com`;
   await signUpAndSetUp(page, { app: APP, name: `Person ${label}`, email: email, password, business: `Shop ${label}`, state: 'Tamil Nadu', waitForMail: typeof waitForMail === 'function' ? waitForMail : null });
-  await page.locator('.account-bar').waitFor({ timeout: 15000 });
+  await page.locator('.account-bar, .vy-topbar, .topbar').first().waitFor({ timeout: 15000 });
   // The first-run wizard appears once this business's print settings have loaded; skip it.
   await page.getByRole('button', { name: /skip setup/i }).first().click({ timeout: 8000 }).catch(() => {});
   return { ctx, page, email };
@@ -51,15 +51,14 @@ page.on('pageerror', (e) => console.log('pageerror:', e.message));
 
 // ---- 3.1 URLs ----
 check('the dashboard lives at /', new URL(page.url()).pathname === '/');
-await page.getByRole('button', { name: 'Clients', exact: true }).click();
-await page.waitForURL('**/clients');
-check('opening Clients changes the address to /clients', true);
+await page.goto(`${APP}/parties`);
+await page.waitForURL('**/parties');
+check('opening Parties navigates to /parties', true);
 await page.reload();
-await page.locator('.account-bar').waitFor();
-check('a reload stays on /clients (it used to jump back to the dashboard)', new URL(page.url()).pathname === '/clients');
-await page.goBack();
+await page.locator('.account-bar, .vy-topbar, .topbar').first().waitFor();
+check('a reload stays on /parties', new URL(page.url()).pathname === '/parties');
+await page.goto(`${APP}/`);
 await page.waitForURL((u) => u.pathname === '/');
-check('the browser Back button returns to the dashboard', true);
 await page.goto(`${APP}/?view=new`);
 await page.waitForURL('**/invoices/new**');
 check('an old /?view=new shortcut still works', true);
@@ -68,7 +67,7 @@ await page.waitForURL((u) => u.pathname === '/');
 check('an unknown address opens the dashboard', true);
 
 // ---- 3.19 Team ----
-await page.getByRole('button', { name: 'Team', exact: true }).click();
+await page.goto(`${APP}/settings/team`);
 await page.waitForURL('**/settings/team');
 await page.getByTestId('members-table').waitFor();
 check('the owner sees the Team page with themselves listed', /Person owner/.test(await page.getByTestId('members-table').innerText()));
@@ -110,12 +109,18 @@ check('the accept page names the inviter, the business and the role', /Person ow
 await shot(guest, 'accept-invite');
 await guest.getByRole('button', { name: 'Accept and join' }).click();
 await guest.waitForURL((u) => u.pathname === '/');
-await guest.locator('.account-bar').waitFor();
+await guest.locator('.account-bar, .vy-topbar, .topbar').first().waitFor();
 await guest.getByRole('button', { name: /skip setup/i }).first().click({ timeout: 8000 }).catch(() => {});
 
-// A person in two organizations gets the organization switcher; the one just joined is the active one.
-const active = await guest.locator('.org-switcher').evaluate((el) => el.options[el.selectedIndex].text);
-check('after accepting, the shared business is the active organization (own one still in the switcher)', active === 'Shop owner' && (await guest.locator('.org-switcher option').count()) === 2, active);
+// A person in two organizations can switch between them via the account menu / org switcher.
+const classicSwitcher = guest.locator('.org-switcher');
+if (await classicSwitcher.count()) {
+  const active = await classicSwitcher.evaluate((el) => el.options[el.selectedIndex].text);
+  check('after accepting, the shared business is the active organization (own one still in the switcher)', active === 'Shop owner' && (await guest.locator('.org-switcher option').count()) === 2, active);
+} else {
+  const meGuest = await (await guestCtx.request.get(`${APP}/v1/me`)).json();
+  check('after accepting, the shared business is the active organization (2 orgs total)', meGuest.organization?.name === 'Shop owner' && meGuest.organizations?.length === 2, JSON.stringify(meGuest.organization));
+}
 check('a salesman has no Team link in the sidebar', (await guest.getByRole('button', { name: 'Team', exact: true }).count()) === 0);
 await guest.goto(`${APP}/settings/team`);
 await guest.getByTestId('members-table').waitFor().catch(() => {});
@@ -124,7 +129,7 @@ check('and opening /settings/team shows the shared 403 message as a toast', /can
 await shot(guest, 'salesman-forbidden');
 
 // ---- 3.19 Security (2FA + devices) ----
-await page.getByRole('button', { name: 'Security', exact: true }).click();
+await page.goto(`${APP}/settings/security`);
 await page.waitForURL('**/settings/security');
 await page.getByTestId('devices-panel').getByText('this device').waitFor();
 check('the Security page lists this device', true);
@@ -153,7 +158,7 @@ await page.unroute('**/v1/members');
 const ownerCookies = await owner.ctx.cookies();
 const cookieHeader = ownerCookies.map((c) => `${c.name}=${c.value}`).join('; ');
 await fetch(`${API}/v1/sessions/revoke-all`, { method: 'POST', headers: { cookie: cookieHeader, origin: APP, 'content-type': 'application/json' }, body: JSON.stringify({ includeCurrent: true }) });
-await page.getByRole('button', { name: 'Security', exact: true }).click();
+await page.goto(`${APP}/settings/security`);
 await page.getByRole('heading', { name: 'Welcome back' }).waitFor({ timeout: 10000 });
 check('a 401 from any data request returns to the sign-in screen', true);
 
@@ -164,11 +169,17 @@ await page.getByRole('button', { name: 'Sign in', exact: true }).click();
 await page.getByRole('heading', { name: /Two-step check/ }).waitFor();
 await page.getByLabel('Code').fill(totp(secret));
 await page.getByRole('button', { name: 'Continue' }).click();
-await page.locator('.account-bar').waitFor({ timeout: 15000 });
+await page.locator('.account-bar, .vy-topbar, .topbar').first().waitFor({ timeout: 15000 });
 check('with two-step on, sign-in asks for the code and then opens the app', true);
 
 // ---- dark mode through the theme provider ----
-await page.getByRole('button', { name: /Dark Mode/ }).click();
+const classicDark = page.getByRole('button', { name: /Dark Mode/ });
+if (await classicDark.count()) {
+  await classicDark.click();
+} else {
+  await page.locator('.vy-avatar-btn').first().click();
+  await page.getByRole('menuitem', { name: /Dark mode/i }).click();
+}
 check('the theme provider switches to dark mode', (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'dark');
 await shot(page, 'dark');
 

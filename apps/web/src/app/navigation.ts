@@ -209,8 +209,8 @@ export const NAV: NavEntry[] = [
     label: 'Backup & Sync',
     icon: RefreshCw,
     children: [
-      { id: 'backup', label: 'Backup & Restore', view: 'settings-data', perm: 'data:export' },
-      { id: 'auto-backup', label: 'Auto Backup', view: 'backup', perm: 'data:export' },
+      { id: 'backup', label: 'Data & Export', view: 'settings-data', perm: 'data:export' },
+      { id: 'auto-backup', label: 'Backup & Restore', view: 'backup', perm: 'data:export' },
     ],
   },
   {

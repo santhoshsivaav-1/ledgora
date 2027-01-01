@@ -71,12 +71,12 @@ export default function TopBar({
               <button
                 key={b.id}
                 className="profile-switcher-item"
-                title={`${b.state || ''}${b.gstin ? ` · ${b.gstin}` : ''} — no details saved on this computer yet`}
+                title={`${b.state || ''}${b.gstin ? ` · ${b.gstin}` : ''} — business details not completed yet`}
                 onClick={() => handleSwitchBranch(b)}
               >
                 {b.name}
                 <span style={{ marginLeft: '0.4rem', fontSize: '0.68rem', opacity: 0.65 }}>
-                  {b.gstin ? `(${b.gstin})` : '(not set up here)'}
+                  {b.gstin ? `(${b.gstin})` : '(setup pending)'}
                 </span>
               </button>
             ))}

@@ -67,14 +67,27 @@ export function promptAction(options) {
 }
 
 export default function ConfirmModalContainer() {
-  const [modal, setModal] = useState(null);
+  const [queue, setQueue] = useState([]);
   const [value, setValue] = useState('');
   const inputRef = useRef(null);
+  const dialogRef = useRef(null);
   const previousActiveElement = useRef(null);
 
+  const modal = queue[0] ?? null;
+
   const dispatch = useCallback((next) => {
-    setModal(next);
-    setValue(next?.defaultValue || '');
+    setQueue((prev) => {
+      if (prev.length === 0) setValue(next?.defaultValue || '');
+      return [...prev, next];
+    });
+  }, []);
+
+  const advance = useCallback(() => {
+    setQueue((prev) => {
+      const rest = prev.slice(1);
+      setValue(rest[0]?.defaultValue || '');
+      return rest;
+    });
   }, []);
 
   useEffect(() => {
@@ -82,56 +95,63 @@ export default function ConfirmModalContainer() {
     return () => { dispatchFn = null; };
   }, [dispatch]);
 
-  // Autofocus the input on prompt, or the confirm button on confirm.
+  // Autofocus: prompt input, Cancel button for destructive actions, or primary button otherwise.
   useEffect(() => {
     if (!modal) {
-      // Return focus to whatever was focused before the modal opened.
       previousActiveElement.current?.focus?.();
       previousActiveElement.current = null;
       return;
     }
-    previousActiveElement.current = document.activeElement;
-    // Wait a tick so the modal is in the DOM before focusing.
+    if (!previousActiveElement.current) previousActiveElement.current = document.activeElement;
     const t = setTimeout(() => {
       if (modal.kind === 'prompt' && inputRef.current) {
         inputRef.current.focus();
         inputRef.current.select();
+      } else if (modal.tone === 'danger') {
+        const cancelBtn = dialogRef.current?.querySelector('.confirm-modal-cancel');
+        cancelBtn?.focus?.();
       } else {
-        // Confirm modal — focus the primary button.
-        const btn = document.querySelector('.confirm-modal-primary');
+        const btn = dialogRef.current?.querySelector('.confirm-modal-primary');
         btn?.focus?.();
       }
     }, 30);
     return () => clearTimeout(t);
   }, [modal]);
 
-  // Keyboard: Enter → confirm, Esc → cancel.
-  useEffect(() => {
-    if (!modal) return;
-    const onKey = (e) => {
-      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-      else if (e.key === 'Enter' && modal.kind === 'confirm') {
-        // Prompt handles Enter via its own form submit.
-        e.preventDefault();
-        confirm();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modal]);
-
   const cancel = useCallback(() => {
     if (!modal) return;
     modal.resolve(modal.kind === 'prompt' ? null : false);
-    setModal(null);
-  }, [modal]);
+    advance();
+  }, [modal, advance]);
 
   const confirm = useCallback(() => {
     if (!modal) return;
     modal.resolve(modal.kind === 'prompt' ? value : true);
-    setModal(null);
-  }, [modal, value]);
+    advance();
+  }, [modal, value, advance]);
+
+  // Keyboard: Esc → cancel, Enter → confirm (never auto-confirm destructive dialogs), Tab → trap focus inside dialog.
+  useEffect(() => {
+    if (!modal) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+      else if (e.key === 'Enter' && modal.kind === 'confirm' && modal.tone !== 'danger') {
+        // Avoid double-triggering if user focused Cancel button.
+        if (document.activeElement?.classList?.contains('confirm-modal-cancel')) return;
+        e.preventDefault();
+        confirm();
+      } else if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = dialogRef.current.querySelectorAll('button, input, textarea, select, [tabindex]:not([tabindex="-1"])');
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modal, cancel, confirm]);
 
   if (!modal) return null;
 
@@ -152,7 +172,7 @@ export default function ConfirmModalContainer() {
       aria-modal="true"
       aria-labelledby="confirm-modal-title"
       style={{ zIndex: 10000 }}>
-      <div className="modal-content confirm-modal-content" onClick={(e) => e.stopPropagation()}
+      <div ref={dialogRef} className="modal-content confirm-modal-content" onClick={(e) => e.stopPropagation()}
         style={{ maxWidth: 440, padding: '1.5rem' }}>
         <div style={{ display: 'flex', gap: '0.9rem', alignItems: 'flex-start' }}>
           <div style={{
@@ -187,7 +207,7 @@ export default function ConfirmModalContainer() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
-          <button type="button" className="btn btn-secondary" onClick={cancel}
+          <button type="button" className="btn btn-secondary confirm-modal-cancel" onClick={cancel}
             style={{ fontSize: '0.85rem', padding: '0.5rem 1rem' }}>
             {secondaryLabel}
           </button>

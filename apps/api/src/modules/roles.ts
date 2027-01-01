@@ -1,7 +1,7 @@
 // Account Access (P8-S13): what each role may do in this organization. The built-in presets are the starting point;
 // the owner can change a preset's permissions, make roles of their own (copied from any role), and give any non-owner
 // role two rules: "own transactions only" and "hide purchase prices". The owner role is fixed.
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { schema, type Tx } from '@ledgora/db';
 import {
@@ -128,8 +128,9 @@ export function rolesModule({ route }: Registrar) {
     body: rolePermissionsBody,
     handler: async ({ tx, orgId, auth, params, body }) => {
       ownerOnly(auth.role);
-      if (params.role === 'owner' || !(await roleExists(tx, params.role)))
+      if (params.role === 'owner')
         throw new AppError('forbidden', 'The owner role always has every permission');
+      if (!(await roleExists(tx, params.role))) throw notFound('Role');
       const permissions = normalizePermissions(body.permissions);
       const set = {
         permissions,
@@ -182,7 +183,7 @@ export function rolesModule({ route }: Registrar) {
             and(
               eq(invitation.organizationId, orgId),
               eq(invitation.role, params.role),
-              or(eq(invitation.status, 'pending')),
+              eq(invitation.status, 'pending'),
             ),
           )
           .limit(1);

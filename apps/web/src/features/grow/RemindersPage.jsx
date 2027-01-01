@@ -120,7 +120,10 @@ function ServiceTab({ businessId }) {
                 <td style={{ display: 'flex', gap: 6 }}>
                   <button type="button" className="btn btn-secondary" onClick={run(() => api.markServiceDone(r.id))}>Done</button>
                   <button type="button" className="btn btn-secondary" onClick={run(() => api.snoozeService(r.id, 7))}>Snooze 7 days</button>
-                  <button type="button" className="btn btn-ghost" onClick={run(() => api.deleteService(r.id))}>Delete</button>
+                  <button type="button" className="btn btn-ghost" onClick={async () => {
+                    if (await confirmAction({ title: `Delete ${r.name}?`, message: 'This service reminder will be removed.', confirmLabel: 'Delete', tone: 'danger' }))
+                      await run(() => api.deleteService(r.id))();
+                  }}>Delete</button>
                 </td>
               </tr>
             ))}

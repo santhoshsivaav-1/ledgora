@@ -31,3 +31,22 @@ export async function signUpAndSetUp(page, { app, name, email, password, busines
   await page.getByRole('button', { name: 'Take me to the app' }).click();
   await page.locator('.account-bar, .vy-topbar, .topbar').first().waitFor({ timeout: 15000 });
 }
+
+export const waitForAppShell = (page, timeout = 15000) =>
+  page.locator('.account-bar, .vy-topbar, .topbar').first().waitFor({ timeout });
+
+export async function signOutInUi(page) {
+  const classic = page.locator('.account-bar-logout');
+  if (await classic.count() && await classic.first().isVisible()) {
+    await classic.first().click();
+    return;
+  }
+  const avatar = page.locator('.vy-avatar-btn');
+  if (await avatar.count()) {
+    await avatar.first().click();
+    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    return;
+  }
+  await page.getByRole('button', { name: 'Account', exact: true }).first().click();
+  await page.getByRole('menuitem', { name: 'Log out' }).click();
+}

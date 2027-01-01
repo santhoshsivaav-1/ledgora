@@ -193,8 +193,15 @@ export const subscriptions = pgTable('subscriptions', {
   provider: text('provider'),
   providerSubscriptionId: text('provider_subscription_id'),
   billingInterval: text('billing_interval'),
+  /** A plan change in progress: the new checkout subscription waiting for payment/activation (never overwrites the active id early). */
+  pendingProviderSubscriptionId: text('pending_provider_subscription_id'),
   /** A plan change in progress: the subscription being replaced, cancelled at its period end once the new one is active. */
   replacesSubscriptionId: text('replaces_subscription_id'),
+  /** Timestamp of the newest processed provider webhook event, so out-of-order deliveries cannot regress state. */
+  lastEventAt: timestamp('last_event_at', { withTimezone: true }),
+  /** Immutable plan version snapshot linked when purchased via the versioned plans catalogue. */
+  planVersionId: uuid('plan_version_id'),
+  version: integer('version').notNull().default(1),
   /** Trial and renewal mails already sent ('trial_3d', 'trial_1d', 'trial_ended', ...), so each goes once. */
   notices: jsonb('notices').$type<string[]>().notNull().default([]),
 });
