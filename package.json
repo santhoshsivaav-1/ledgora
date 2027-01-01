@@ -32,20 +32,20 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@ledgora/config": "workspace:*",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.0",
-    "prettier": "^3.9.10",
-    "railway": "^3.16.0",
-    "sharp": "^0.35.5",
-    "turbo": "^2.11.10",
+    "lint-staged": "^17.6.3",
+    "prettier": "^3.10.1",
+    "railway": "^3.19.1",
+    "sharp": "^0.35.6",
+    "turbo": "^2.11.13",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.72.1",
-    "vitest": "^5.0.5"
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
   },
   "prettier": "@ledgora/config/prettier"
 }
