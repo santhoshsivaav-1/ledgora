@@ -399,12 +399,22 @@ export const SETTINGS = {
 
   // ---- Print (P8-S4) ----
   'print.template': print('Layout')(
-    z.enum(['classic', 'modern', 'minimal', 'boxed', 'tally']),
+    z.enum(['classic', 'modern', 'corporate', 'minimalist', 'minimal', 'boxed', 'tally']),
     'classic',
     'Template',
     'Look of printed documents',
     'select',
-    { options: opts('classic', 'modern', 'minimal', 'boxed', 'tally') },
+    {
+      options: opts(
+        ['classic', 'Classic GST'],
+        ['modern', 'Aurora Modern'],
+        ['corporate', 'Executive Navy'],
+        ['minimalist', 'Minimalist Clean'],
+        ['minimal', 'Compact Mono'],
+        ['boxed', 'Boxed Grid'],
+        ['tally', 'Tally Ledger'],
+      ),
+    },
   ),
   'print.paper': print('Layout')(
     z.enum(['a4', 'a5', 'thermal2', 'thermal3']),
@@ -559,6 +569,24 @@ export const SETTINGS = {
     [],
     'TCS rates',
     'Your own rate for a TCS section, or one that is not listed',
+    'list',
+    { live: true },
+  ),
+  'tax.customTaxes': at('taxes', 'Additional & custom taxes')(
+    z
+      .array(
+        z.object({
+          name: text(40).min(1),
+          rate: z.number().min(0).max(100),
+          type: z.enum(['cess', 'surcharge', 'additional', 'other']),
+          applyOn: z.enum(['taxable', 'total']),
+          active: toggle,
+        }),
+      )
+      .max(20),
+    [],
+    'Multiple & custom taxes',
+    'Configure extra taxes such as Compensation Cess, Flood Cess, Service Charge, or local levies',
     'list',
     { live: true },
   ),
@@ -1023,6 +1051,22 @@ export const SETTINGS = {
     "A foreign-currency bill also prints its INR value at the bill's exchange rate",
     'switch',
   ),
+  'mc.rates': at('currency', 'Exchange-rate table')(
+    z
+      .array(
+        z.object({
+          code: text(10).min(2),
+          rate: z.number().positive().max(1_000_000),
+          updatedAt: z.union([isoDate, z.literal('')]),
+        }),
+      )
+      .max(30),
+    [],
+    'Saved daily rates',
+    'INR value per 1 unit of foreign currency (auto-fills on new invoices; base currency stays INR)',
+    'list',
+    { live: true },
+  ),
 } satisfies Record<string, SettingDef>;
 
 // A key is live when a screen or the API obeys it. This list is the one place that says so for the keys the web app reads
@@ -1176,11 +1220,6 @@ export const PLANNED_TABLES: readonly {
     title: 'Chart of accounts and opening balances',
     note: 'Add accounts and their opening balances on the Accounting screen.',
     href: '/accounting',
-  },
-  {
-    tab: 'currency',
-    title: 'Exchange-rate table',
-    note: 'A saved list of daily rates. Today the rate is typed on each bill; the base currency stays INR.',
   },
 ];
 

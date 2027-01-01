@@ -1,5 +1,5 @@
 import PlanChip from '../features/billing/PlanChip';
-import { Bell, LayoutTemplate, LogOut, Menu as MenuIcon, Moon, Plus, Settings, ShieldCheck, Sun, Users } from 'lucide-react';
+import { Bell, LogOut, Menu as MenuIcon, Moon, Plus, Settings, ShieldCheck, Sun, Users } from 'lucide-react';
 import BusinessNameField from './BusinessNameField';
 import FYSwitcher from './FYSwitcher';
 import Menu from '../components/ui/Menu';
@@ -31,7 +31,6 @@ export default function VyTopBar({
   serverStatus,
   onSwitchOrg,
   signOut,
-  onClassic,
   onOpenMenu,
 }) {
   const who = me?.user?.name || me?.user?.email || me?.user?.phoneNumber || 'Account';
@@ -44,7 +43,6 @@ export default function VyTopBar({
     ...(canTeam ? [{ label: 'Team', icon: Users, onSelect: () => onGo('/settings/team') }] : []),
     { label: 'Security', icon: ShieldCheck, onSelect: () => onGo('/settings/security') },
     { label: darkMode ? 'Light mode' : 'Dark mode', icon: darkMode ? Sun : Moon, onSelect: toggleDark },
-    { label: 'Use the classic layout', icon: LayoutTemplate, onSelect: onClassic },
     'sep',
     ...(me ? [{ label: 'Log out', icon: LogOut, tone: 'danger', onSelect: signOut }] : []),
   ];

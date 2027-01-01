@@ -13,16 +13,79 @@ import { comingSoonLabel, plannedOf, searchSettings, sectionsOf } from './model'
 import { useSettings } from './useSettings';
 import BusinessProfile from './BusinessProfile';
 import { confirmAction } from '../../../components/ui/ConfirmModal';
+import PrintTabPreview from '../../print/PrintTabPreview';
 
 // Vyapar parity P8-S1: one page per tab of the registry. A row whose behaviour is not built is shown disabled with a
 // "Coming soon" badge, never as a working control. Owner-only rows show a lock for everyone else; the API enforces it.
 
 const soon = { fontSize: 11, fontWeight: 600, padding: '1px 8px', borderRadius: 999, background: 'var(--surface-2)', color: 'var(--text-muted)', border: '1px solid var(--border)', marginLeft: 8 };
 
-// "3, 7, 15" in a box; the value is committed when the box loses focus, so half-typed text is never sent.
-function NumList({ id, value, disabled, onChange }) {
+const STANDARD_GST_SLABS = [0, 0.1, 0.25, 3, 5, 12, 18, 28, 40];
+
+// Tax slab chips + custom rate input for `tax.gstRates`, falling back to text list for other numlist keys.
+function NumList({ id, settingKey, value, disabled, onChange }) {
   const [text, setText] = useState((value || []).join(', '));
+  const [custom, setCustom] = useState('');
   useEffect(() => setText((value || []).join(', ')), [value]);
+  if (settingKey === 'tax.gstRates') {
+    const list = Array.isArray(value) ? value : [];
+    const sorted = [...new Set(list)].sort((a, b) => a - b);
+    const toggle = (rate) => {
+      if (disabled) return;
+      if (sorted.includes(rate)) {
+        if (sorted.length <= 1) return;
+        onChange(sorted.filter((r) => r !== rate));
+      } else {
+        onChange([...sorted, rate].sort((a, b) => a - b));
+      }
+    };
+    const addCustom = () => {
+      const n = Number(custom);
+      if (!Number.isFinite(n) || n < 0 || n > 100 || sorted.includes(n)) return;
+      onChange([...sorted, n].sort((a, b) => a - b));
+      setCustom('');
+    };
+    return (
+      <div id={id} style={{ display: 'grid', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {[...new Set([...STANDARD_GST_SLABS, ...sorted])].sort((a, b) => a - b).map((rate) => {
+            const on = sorted.includes(rate);
+            return (
+              <button
+                key={rate}
+                type="button"
+                disabled={disabled}
+                aria-pressed={on}
+                className={`btn btn-sm ${on ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => toggle(rate)}
+              >
+                {rate}%
+              </button>
+            );
+          })}
+        </div>
+        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+          <input
+            type="number"
+            min="0"
+            max="100"
+            step="0.01"
+            disabled={disabled}
+            className="ui-input"
+            style={{ width: 120 }}
+            placeholder="Custom %"
+            aria-label="Add custom GST rate"
+            value={custom}
+            onChange={(e) => setCustom(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addCustom())}
+          />
+          <button type="button" className="btn btn-secondary btn-sm" disabled={disabled} onClick={addCustom}>
+            Add rate
+          </button>
+        </div>
+      </div>
+    );
+  }
   const commit = () => {
     const nums = text.split(/[,\s]+/).filter(Boolean).map(Number);
     if (nums.some((n) => !Number.isFinite(n))) return setText((value || []).join(', ')); // the API checks whole numbers where it must
@@ -42,6 +105,42 @@ const LIST_COLUMNS = {
     cols: [{ k: 'code', label: 'Code' }, { k: 'percent', label: '% off', type: 'number' }, { k: 'amount', label: '₹ off', type: 'number' }, { k: 'minBill', label: 'Min bill ₹', type: 'number' }, { k: 'from', label: 'From', type: 'date' }, { k: 'to', label: 'To', type: 'date' }],
   },
   'tax.tcsRates': { add: { code: '', rate: 0 }, cols: [{ k: 'code', label: 'Section' }, { k: 'rate', label: 'Rate %', type: 'number' }] },
+  'tax.customTaxes': {
+    add: { name: '', rate: 1, type: 'cess', applyOn: 'taxable', active: true },
+    cols: [
+      { k: 'name', label: 'Tax name (e.g. Flood Cess)' },
+      { k: 'rate', label: 'Rate %', type: 'number' },
+      {
+        k: 'type',
+        label: 'Type',
+        type: 'select',
+        options: [
+          ['cess', 'Cess'],
+          ['surcharge', 'Surcharge'],
+          ['additional', 'Additional tax'],
+          ['other', 'Other'],
+        ],
+      },
+      {
+        k: 'applyOn',
+        label: 'Apply on',
+        type: 'select',
+        options: [
+          ['taxable', 'Taxable value'],
+          ['total', 'Bill subtotal'],
+        ],
+      },
+      { k: 'active', label: 'Active', type: 'checkbox' },
+    ],
+  },
+  'mc.rates': {
+    add: { code: 'USD', rate: 84, updatedAt: new Date().toISOString().slice(0, 10) },
+    cols: [
+      { k: 'code', label: 'Currency (e.g. USD)' },
+      { k: 'rate', label: 'INR per 1 unit', type: 'number' },
+      { k: 'updatedAt', label: 'Updated', type: 'date' },
+    ],
+  },
 };
 
 // Settings > Accounting > Default accounts: for each posting, one of this business's accounts of the same kind.
@@ -85,14 +184,26 @@ function ListEditor({ settingKey, value, disabled, onChange }) {
   return (
     <div style={{ display: 'grid', gap: 6 }}>
       {rows.map((r, i) => (
-        <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
           {spec.cols.map((c) =>
             c.type === 'checkbox' ? (
               <label key={c.k} className="ui-help" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                 <input type="checkbox" disabled={disabled} checked={!!r[c.k]} onChange={(e) => edit(i, c.k, e.target.checked)} /> {c.label}
               </label>
+            ) : c.type === 'select' ? (
+              <select
+                key={c.k}
+                className="ui-select"
+                style={{ width: 'auto', minWidth: 110 }}
+                aria-label={`${c.label} ${i + 1}`}
+                disabled={disabled}
+                value={r[c.k] ?? c.options[0][0]}
+                onChange={(e) => edit(i, c.k, e.target.value)}
+              >
+                {c.options.map(([ov, ol]) => <option key={ov} value={ov}>{ol}</option>)}
+              </select>
             ) : (
-              <input key={c.k} className="ui-input" style={{ width: c.type === 'number' ? 80 : 160 }} aria-label={`${c.label} ${i + 1}`} placeholder={c.label} type={c.type || 'text'} disabled={disabled}
+              <input key={c.k} className="ui-input" style={{ width: c.type === 'number' ? 92 : c.type === 'date' ? 140 : 160 }} aria-label={`${c.label} ${i + 1}`} placeholder={c.label} type={c.type || 'text'} step={c.type === 'number' ? 'any' : undefined} disabled={disabled}
                 value={r[c.k] ?? ''} onChange={(e) => edit(i, c.k, c.type === 'number' ? Number(e.target.value) : e.target.value)} />
             ),
           )}
@@ -132,7 +243,7 @@ function Control({ id, settingKey, def, value, disabled, onChange, businessId })
   if (def.control === 'number' || def.control === 'money')
     return <input type="number" className="ui-input ui-input-num" {...common} value={value ?? ''} onChange={(e) => e.target.value !== '' && onChange(Number(e.target.value))} />;
   if (def.control === 'numlist')
-    return <NumList id={id} value={value} disabled={disabled} onChange={onChange} />;
+    return <NumList id={id} settingKey={settingKey} value={value} disabled={disabled} onChange={onChange} />;
   if (def.control === 'list')
     return <ListEditor settingKey={settingKey} value={value} disabled={disabled} onChange={onChange} />;
   if (def.control === 'accounts')
@@ -244,6 +355,18 @@ export default function SettingsTabPage({ tab }) {
       </div>
 
       {tab === 'general' && businessId && <BusinessProfile key={businessId} businessId={businessId} canEdit={can('business:write')} />}
+
+      {tab === 'print' && (
+        <PrintTabPreview
+          settings={settings}
+          profile={(() => {
+            const b = businesses.find((x) => x.id === businessId);
+            return b ? { businessName: b.name, gstin: b.gstin || '', state: b.state || '', address: b.address || '', phone: b.phone || '', email: b.email || '', country: 'India' } : null;
+          })()}
+          disabled={!can('settings:write')}
+          onChange={change}
+        />
+      )}
 
       {sections.map((s) => (
         <SettingsSection key={s.title} title={s.title}>

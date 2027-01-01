@@ -37,16 +37,12 @@ import useAutoLock from './app/useAutoLock';
 import ToastContainer from './components/ui/Toast';
 import { useTheme } from './app/providers';
 import NotificationPopover from './app/NotificationBell';
-import Sidebar from './app/Sidebar';
-import TopBar from './app/TopBar';
 import AppShell from './app/AppShell';
-import CommandPalette from './app/CommandPalette';
 import ShortcutsHelp from './app/ShortcutsHelp';
 import UpdateReloadButton from './app/UpdateReloadButton';
 import { viewFromPath, pathForView, legacyViewRedirect, canonicalPath, pathsForView, LEGACY_REDIRECTS } from './app/router';
 import { FEATURES } from './config/featureFlags';
-import { buildClassicNav, NAV, visibleNav, findNavEntry, navScreens, leafPath } from './app/navigation';
-import { useUiMode, setUiMode } from './app/uiMode';
+import { NAV, visibleNav, findNavEntry, navScreens, leafPath } from './app/navigation';
 import VySidebar from './app/nav/VySidebar';
 import VyTopBar from './app/VyTopBar';
 import CompanySwitcher from './app/CompanySwitcher';
@@ -121,7 +117,6 @@ const RolesPage = lazyView(() => import('./features/settings/team/RolesPage'));
 const SecurityPage = lazyView(() => import('./features/settings/security/SecurityPage'));
 const AcceptInvitePage = lazyView(() => import('./features/auth/AcceptInvitePage'));
 const ClientsView = lazyView(() => import('./features/parties/ClientsView'), 'clients');
-const AdminPage = lazy(() => import('./features/admin/AdminPage'));
 const InvoiceGenerator = lazyView(() => import('./features/invoices/editor/InvoiceEditorPage'), 'new');
 const InventoryView = lazyView(() => import('./features/items/InventoryView'), 'inventory');
 // Vyapar parity Phase 3: godowns, one screen with tabs (/godowns/:tab).
@@ -203,16 +198,14 @@ function App() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const currentView = viewFromPath(location.pathname);
+  const isFullscreen = currentView === 'pos';
   const setCurrentView = useCallback((id) => navigate(pathForView(id)), [navigate]);
   const { can, hasFeature } = useEntitlements();
-  // Vyapar parity (Phase 0): the `ui.vyapar` flag picks the shell. Off is the classic app, unchanged.
-  const vyapar = useUiMode() === 'vyapar';
-  // Old PWA shortcuts and bookmarks used /?view=new. A screen with an address in each shell (/clients and /parties)
-  // moves to the one this shell uses, so both kinds of bookmark keep working.
+  // Old PWA shortcuts and bookmarks used /?view=new. Canonicalize legacy paths (/clients → /parties, etc.).
   useEffect(() => {
     const target = legacyViewRedirect(location.pathname, location.search) || canonicalPath(location.pathname);
     if (target) navigate(target + (target.includes('?') ? '' : location.search), { replace: true });
-  }, [location.pathname, location.search, navigate, vyapar]);
+  }, [location.pathname, location.search, navigate]);
   const [profile, setProfile] = useState(null);
   const [editingBill, setEditingBill] = useState(() => {
     try {
@@ -232,8 +225,6 @@ function App() {
   const [serverStatus, setServerStatus] = useState('checking'); // 'checking' | 'online' | 'offline'
   const profileLoaded = useRef(false);
   const [allProfiles, setAllProfiles] = useState([]);
-  const [showProfileMenu, setShowProfileMenu] = useState(false);
-  const profileMenuRef = useRef(null);
 
   // ---- Organization branches (signed-in accounts) ----
   // When an account is signed in, the branch (business) list comes from the
@@ -255,13 +246,11 @@ function App() {
   // Ctrl+P live in InvoiceGenerator (they need invoice-form context). All
   // global handlers also accept Meta (⌘) for macOS users.
   const [showPalette, setShowPalette] = useState(false);
-  const [paletteQuery, setPaletteQuery] = useState('');
-  const [paletteIdx, setPaletteIdx] = useState(0);
   // Cross-app search: invoices, parties and items matching what is typed, found by the server (at most 8 of each). Nothing is
   // downloaded until the palette is open and at least two letters are typed.
   const [found, setFound] = useState({ bills: [], clients: [], products: [] });
   const [openAnythingQuery, setOpenAnythingQuery] = useState('');
-  const searchText = (vyapar ? openAnythingQuery : paletteQuery).trim();
+  const searchText = openAnythingQuery.trim();
   const searching = showPalette && searchText.length >= 2;
   useEffect(() => {
     if (!searching) return undefined;
@@ -409,7 +398,7 @@ function App() {
     return () => {
       live = false;
     };
-  }, [me, serverStatus, showProfileMenu, branchTick]);
+  }, [me, serverStatus, branchTick]);
 
   // A branch may not have a local profile yet (created on another device, or a
   // teammate's copy of this business). Its fields already live on the server,
@@ -435,7 +424,6 @@ function App() {
   // one; otherwise create it from the branch. Saving the seed first means the
   // same match rule finds it next time.
   const handleSwitchBranch = async (branch) => {
-    setShowProfileMenu(false);
     let list = [];
     try {
       list = (await getAllProfiles()) || [];
@@ -493,20 +481,7 @@ function App() {
     (b) => !allProfiles.some((bp) => branchMatchesProfile(b, bp)),
   );
 
-  // Close profile menu on outside click
-  useEffect(() => {
-    if (!showProfileMenu) return;
-    const handler = (e) => {
-      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
-        setShowProfileMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [showProfileMenu]);
-
   const handleSwitchProfile = async (bp) => {
-    setShowProfileMenu(false);
     const loaded = { ...bp };
     delete loaded.id;
     await saveProfile(loaded);
@@ -543,36 +518,9 @@ function App() {
     };
   }, [businessKey, profile]);
 
-  // v1.10.66 (#59) — on a phone the sidebar is a slide-in menu. It closes as
-  // soon as something in it is chosen, so picking a page never leaves the menu
-  // covering the page that was just asked for. Opening the business list is
-  // the one exception: that choice is not finished yet.
-  const [navOpen, setNavOpen] = useState(false);
-  const closeNavAfterPick = (e) => {
-    const picked = e.target.closest('button');
-    if (picked && !picked.classList.contains('profile-switcher-btn')) setNavOpen(false);
-  };
-
   // v1.10.76 - a fresh editor for every invoice opened, so nothing (such as
   // the stock record of the last invoice) carries over to the next one.
   const [editorKey, setEditorKey] = useState(0);
-  // v1.10.77 (#84) - sidebar auto-hide (desktop): a slim strip of icons that
-  // opens over the page when pointed at, for more room on small screens.
-  const [sidebarAutoHide, setSidebarAutoHide] = useState(() => {
-    try {
-      return localStorage.getItem('freegstbill_sidebarAutoHide') === '1';
-    } catch {
-      return false;
-    }
-  });
-  const toggleSidebarAutoHide = (on) => {
-    setSidebarAutoHide(on);
-    try {
-      localStorage.setItem('freegstbill_sidebarAutoHide', on ? '1' : '0');
-    } catch {
-      /* private mode */
-    }
-  };
   // Where the editor's Back button returns to: the page the document was opened from (a quotation list, say).
   const [backPath, setBackPath] = useState('/invoices');
   // The document type a fresh editor opens with (from the New button of a sales page).
@@ -685,14 +633,13 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentView, JSON.stringify(enabledModules)]);
 
-  // The classic menu; the new shell's comes from app/navigation.ts (NAV), filtered by role and modules.
+  // The menu comes from app/navigation.ts (NAV), filtered by role and modules.
   // A CA in at least one client organization gets the CA Dashboard, whichever organization is open.
   const isCa = !!me?.organizations?.some((o) => o.role === 'ca');
-  const navItems = buildClassicNav({ showIfModule, openDocs, isCa });
   const vyNav = useMemo(
-    () => (vyapar ? visibleNav(NAV, { can: (p) => (me ? can(p) : true), moduleOn: showIfModule, isCa }) : []),
+    () => visibleNav(NAV, { can: (p) => (me ? can(p) : true), moduleOn: showIfModule, isCa }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [vyapar, me, JSON.stringify(enabledModules)],
+    [me, JSON.stringify(enabledModules)],
   );
   const [vyDrawer, setVyDrawer] = useState(false);
   const [vyRail, setVyRail] = useState(() => {
@@ -724,18 +671,13 @@ function App() {
   // Reading a const before its declaration triggers a Temporal Dead Zone
   // ReferenceError ("Cannot access 'X' before initialization") at runtime.
   const paletteActions = useMemo(
-    () => buildPaletteActions({ navItems, handleNewInvoice, handleEditInvoice, setCurrentView, toggleDark, setShowShortcutsHelp, searchCorpus }),
+    () => buildPaletteActions({ navItems: [], handleNewInvoice, handleEditInvoice, setCurrentView, toggleDark, setShowShortcutsHelp, searchCorpus }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [navItems, handleNewInvoice, searchCorpus],
+    [handleNewInvoice, searchCorpus],
   );
 
-  const filteredPalette = paletteActions.filter(
-    (a) => !paletteQuery.trim() || a.label.toLowerCase().includes(paletteQuery.toLowerCase()),
-  );
-  // Open Anything: every screen of the new menu by its breadcrumb, then the palette's actions and records (its
-  // "Go to" entries are the classic menu's, so they are left out).
+  // Open Anything: every screen of the menu by its breadcrumb, then the palette's actions and records.
   const openAnythingActions = useMemo(() => {
-    if (!vyapar) return [];
     const screens = navScreens(vyNav).map(({ leaf, crumb }) => ({
       label: crumb,
       hint: '',
@@ -743,9 +685,8 @@ function App() {
       run: () => (leaf.href ? window.open(leaf.href, '_blank', 'noopener,noreferrer') : navigate(leafPath(leaf))),
     }));
     const rest = paletteActions.filter((a) => a.category !== 'nav');
-    rest.push({ label: 'Use the classic layout', hint: '', category: 'action', run: () => setUiMode('classic') });
     return [...screens, ...rest];
-  }, [vyapar, vyNav, paletteActions, navigate]);
+  }, [vyNav, paletteActions, navigate]);
 
   // Global keyboard shortcuts. Lives down here for the same TDZ reason —
   // the handler closes over `handleNewInvoice` which is declared above only.
@@ -758,12 +699,10 @@ function App() {
       if (e.key === 'k' || e.key === 'K') {
         e.preventDefault();
         setShowPalette((p) => !p);
-        setPaletteQuery('');
-        setPaletteIdx(0);
       } else if (e.key === '/') {
         e.preventDefault();
         setShowShortcutsHelp((s) => !s);
-      } else if ((e.key === 'n' || e.key === 'N') && !editable) {
+      } else if ((e.key === 'n' || e.key === 'N') && !editable && !isFullscreen) {
         e.preventDefault();
         handleNewInvoice();
       }
@@ -771,16 +710,16 @@ function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isFullscreen]);
 
-  // The new shell's keys (Vyapar parity P0-S2): Ctrl+F Open Anything, Alt+N the page's New, Alt+B the menu rail,
-  // ? the shortcut list. Read through a ref so the handler always sees this render's New button.
+  // The app's global keys: Ctrl+F Open Anything, Alt+N the page's New, Alt+B the menu rail, ? the shortcut list.
+  // Skipped on full-screen POS so POS counter shortcuts (Ctrl+F Full Breakup, Alt+N New Bill) never collide.
   const vyKeys = useRef({});
   useEffect(() => {
     vyKeys.current = { onNew: () => handleNewInvoice(topbarNew.type), canNew: can('invoice:write') };
   });
   useEffect(() => {
-    if (!vyapar) return undefined;
+    if (isFullscreen) return undefined;
     const onKey = (e) => {
       const tag = (e.target?.tagName || '').toLowerCase();
       const editable = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
@@ -800,7 +739,7 @@ function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [vyapar]);
+  }, [isFullscreen]);
 
   // v1.9.4 — Accessibility hooks (v1.10.4/1.10.6 updated):
   //   1. Mirror `title` → `aria-label` on every icon button that lacks one.
@@ -1231,7 +1170,6 @@ function App() {
                     </SettingsLayout>
                   }
                 />
-                <Route path="/admin" element={<AdminPage />} />
                 <Route path="/accept-invite/:id" element={<AcceptInvitePage />} />
                 {Object.entries(LEGACY_REDIRECTS).map(([from, to]) => (
                   <Route key={from} path={from} element={<Navigate to={to} replace />} />
@@ -1247,7 +1185,7 @@ function App() {
   );
 
   // Vyapar parity P0-S2: where the current page sits in the new menu (lit entry, breadcrumb).
-  const vyHere = vyapar ? findNavEntry(vyNav, location.pathname, activeNavId) : null;
+  const vyHere = findNavEntry(vyNav, location.pathname, activeNavId);
   const vyGo = (path) => navigate(path);
   const saveBusinessName = async (businessName) => {
     const next = { ...(profile || {}), businessName };
@@ -1274,37 +1212,18 @@ function App() {
         />
       )}
 
-      {vyapar ? (
-        <OpenAnything
-          open={showPalette}
-          onQueryChange={setOpenAnythingQuery}
-          onClose={() => setShowPalette(false)}
-          actions={openAnythingActions}
-          onShowShortcuts={() => {
-            setShowPalette(false);
-            setShowShortcutsHelp(true);
-          }}
-        />
-      ) : (
-        <CommandPalette
-          open={showPalette}
-          query={paletteQuery}
-          onQuery={(q) => {
-            setPaletteQuery(q);
-            setPaletteIdx(0);
-          }}
-          actions={filteredPalette}
-          index={paletteIdx}
-          onIndex={setPaletteIdx}
-          onClose={() => setShowPalette(false)}
-          onShowShortcuts={() => {
-            setShowPalette(false);
-            setShowShortcutsHelp(true);
-          }}
-        />
-      )}
+      <OpenAnything
+        open={showPalette}
+        onQueryChange={setOpenAnythingQuery}
+        onClose={() => setShowPalette(false)}
+        actions={openAnythingActions}
+        onShowShortcuts={() => {
+          setShowPalette(false);
+          setShowShortcutsHelp(true);
+        }}
+      />
 
-      <ShortcutsHelp open={showShortcutsHelp} onClose={() => setShowShortcutsHelp(false)} vyapar={vyapar} />
+      <ShortcutsHelp open={showShortcutsHelp} onClose={() => setShowShortcutsHelp(false)} vyapar />
 
       {/* Add a branch (organization accounts) — created on the account server,
           then switched into so the user is invoicing from it immediately. */}
@@ -1337,130 +1256,67 @@ function App() {
     </div>
   );
 
-  const isFullscreen = currentView === 'pos';
-
-  if (vyapar) {
-    return (
-      <AppShell vyapar rail={vyRail} fullscreen={isFullscreen}>
-        {showWizard && <SetupWizard onClose={() => setShowWizard(false)} />}
-        {updateCorner}
-        {!isFullscreen && (
-          <VySidebar
-            nav={vyNav}
-            activeId={vyHere?.leaf.id}
-            onGo={vyGo}
-            badges={{ parties: isLive('overdue') ? notifications.overdue.length : 0 }}
-            rail={vyRail}
-            onToggleRail={toggleVyRail}
-            onOpenAnything={() => setShowPalette(true)}
-            drawerOpen={vyDrawer}
-            onCloseDrawer={() => setVyDrawer(false)}
-            footer={
-              <CompanySwitcher
-                profile={profile}
-                allProfiles={allProfiles}
-                extraBranches={extraBranches}
-                handleSwitchProfile={handleSwitchProfile}
-                handleSwitchBranch={handleSwitchBranch}
-                canManageBranches={canManageBranches}
-                onAddBranch={() => setShowBranchModal(true)}
-                onManage={() => setCurrentView('settings')}
-                onOpen={() => setBranchTick((t) => t + 1)}
-              />
-            }
-          />
-        )}
-        <div className="vy-main">
-          {!isFullscreen && installBanner}
-          {!isFullscreen && (
-            <VyTopBar
-              profile={profile}
-              crumb={vyHere ? { group: vyHere.group?.label ?? null, label: vyHere.leaf.label } : null}
-              me={me}
-              onSaveBusinessName={saveBusinessName}
-              onEditBusiness={() => navigate('/settings/business')}
-              onSetup={() => (profile?.businessName ? navigate('/settings/business') : setShowWizard(true))}
-              onNew={() => handleNewInvoice(topbarNew.type)}
-              newLabel={topbarNew.label}
-              canWrite={can('invoice:write')}
-              notifTotal={notifTotal}
-              onBell={() => setShowNotifs((v) => !v)}
-              onGo={vyGo}
-              canTeam={can('team:read')}
-              darkMode={darkMode}
-              toggleDark={toggleDark}
-              serverStatus={serverStatus}
-              onSwitchOrg={handleSwitchOrg}
-              signOut={signOut}
-              onClassic={() => setUiMode('classic')}
-              onOpenMenu={() => setVyDrawer(true)}
-            />
-          )}
-          <div className="main-content">
-            {!isFullscreen && <PlanBanner />}
-            {screens}
-            {currentView === 'dashboard' && <AppFooter />}
-          </div>
-        </div>
-        {overlays}
-      </AppShell>
-    );
-  }
-
   return (
-    <AppShell autoHideSidebar={sidebarAutoHide} fullscreen={isFullscreen}>
+    <AppShell rail={vyRail} fullscreen={isFullscreen}>
       {showWizard && <SetupWizard onClose={() => setShowWizard(false)} />}
       {updateCorner}
       {!isFullscreen && (
-        <Sidebar
-          me={me}
-          signOut={signOut}
-          handleSwitchOrg={handleSwitchOrg}
-          profile={profile}
-          navItems={navItems}
-          currentView={activeNavId}
-          setCurrentView={setCurrentView}
-          can={can}
-          notifTotal={notifTotal}
-          setShowNotifs={setShowNotifs}
-          darkMode={darkMode}
-          toggleDark={toggleDark}
-          serverStatus={serverStatus}
-          sidebarAutoHide={sidebarAutoHide}
-          toggleSidebarAutoHide={toggleSidebarAutoHide}
-          navOpen={navOpen}
-          setNavOpen={setNavOpen}
-          closeNavAfterPick={closeNavAfterPick}
+        <VySidebar
+          nav={vyNav}
+          activeId={vyHere?.leaf.id}
+          onGo={vyGo}
+          badges={{ parties: isLive('overdue') ? notifications.overdue.length : 0 }}
+          rail={vyRail}
+          onToggleRail={toggleVyRail}
+          onOpenAnything={() => setShowPalette(true)}
+          drawerOpen={vyDrawer}
+          onCloseDrawer={() => setVyDrawer(false)}
+          footer={
+            <CompanySwitcher
+              profile={profile}
+              allProfiles={allProfiles}
+              extraBranches={extraBranches}
+              handleSwitchProfile={handleSwitchProfile}
+              handleSwitchBranch={handleSwitchBranch}
+              canManageBranches={canManageBranches}
+              onAddBranch={() => setShowBranchModal(true)}
+              onManage={() => setCurrentView('settings')}
+              onOpen={() => setBranchTick((t) => t + 1)}
+            />
+          }
         />
       )}
-
-      {!isFullscreen && installBanner}
-      <div className="main-content">
-        {!isFullscreen && <PlanBanner />}
+      <div className="vy-main">
+        {!isFullscreen && installBanner}
         {!isFullscreen && (
-          <TopBar
+          <VyTopBar
             profile={profile}
-            allProfiles={allProfiles}
-            extraBranches={extraBranches}
-            showProfileMenu={showProfileMenu}
-            setShowProfileMenu={setShowProfileMenu}
-            profileMenuRef={profileMenuRef}
-            handleSwitchProfile={handleSwitchProfile}
-            handleSwitchBranch={handleSwitchBranch}
-            canManageBranches={canManageBranches}
-            setShowBranchModal={setShowBranchModal}
-            setCurrentView={setCurrentView}
-            onNewInvoice={() => handleNewInvoice(topbarNew.type)}
+            crumb={vyHere ? { group: vyHere.group?.label ?? null, label: vyHere.leaf.label } : null}
+            me={me}
+            onSaveBusinessName={saveBusinessName}
+            onEditBusiness={() => navigate('/settings/business')}
+            onSetup={() => (profile?.businessName ? navigate('/settings/business') : setShowWizard(true))}
+            onNew={() => handleNewInvoice(topbarNew.type)}
             newLabel={topbarNew.label}
-            onOpenPalette={() => setShowPalette(true)}
             canWrite={can('invoice:write')}
+            notifTotal={notifTotal}
+            onBell={() => setShowNotifs((v) => !v)}
+            onGo={vyGo}
+            canTeam={can('team:read')}
+            darkMode={darkMode}
+            toggleDark={toggleDark}
+            serverStatus={serverStatus}
+            onSwitchOrg={handleSwitchOrg}
+            signOut={signOut}
+            onOpenMenu={() => setVyDrawer(true)}
           />
         )}
-        {screens}
-        {/* Version + ledgora line: Dashboard only, so it never takes space on working screens. */}
-        {currentView === 'dashboard' && <AppFooter />}
+        <div className="main-content">
+          {!isFullscreen && <PlanBanner />}
+          {screens}
+          {currentView === 'dashboard' && <AppFooter />}
+        </div>
       </div>
-
       {overlays}
     </AppShell>
   );

@@ -1,19 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
-// The `ui.vyapar` flag (Vyapar parity, Phase 0): which shell and palette this person sees. A per-person preference
-// kept in localStorage like dark mode; the build default is the new layout; VITE_UI_VYAPAR=false makes a deploy start in the classic one for
-// everyone without touching anyone's saved choice. Off means the classic app, exactly as before.
-//
-// Brand (decision D-01): the new layout keeps Ledgora green for the primary button; data-brand="vyapar" swaps in
-// the red one. Both live in styles/tokens.css.
+// The app uses a single modern layout (`data-ui="vyapar"`). The classic layout has been retired; this module stays
+// as the single place that sets `data-ui` and manages the brand accent (`ledgora` green vs `vyapar` red).
 
 const UI_KEY = 'ledgora_ui';
 const BRAND_KEY = 'ledgora_brand';
 
-export type UiMode = 'classic' | 'vyapar';
+export type UiMode = 'vyapar';
 export type Brand = 'ledgora' | 'vyapar';
-
-const buildDefault = (): UiMode => (import.meta.env?.VITE_UI_VYAPAR === 'false' ? 'classic' : 'vyapar');
 
 // Holds a choice made in a private window, where localStorage throws.
 const memory = new Map<string, string>();
@@ -27,11 +21,10 @@ const read = (key: string) => {
 };
 
 export function getUiMode(): UiMode {
-  const saved = read(UI_KEY);
-  return saved === 'vyapar' || saved === 'classic' ? saved : buildDefault();
+  return 'vyapar';
 }
 
-export const isVyaparUi = () => getUiMode() === 'vyapar';
+export const isVyaparUi = () => true;
 
 export function getBrand(): Brand {
   return read(BRAND_KEY) === 'vyapar' ? 'vyapar' : 'ledgora';
@@ -43,13 +36,17 @@ const subscribe = (fn: () => void) => {
   return () => listeners.delete(fn);
 };
 
-/** Puts the current mode and brand on <html>, where the token files look for them. */
+/** Puts the current layout and brand on <html>, where the token files look for them. */
 export function applyUiAttributes() {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  if (isVyaparUi()) root.setAttribute('data-ui', 'vyapar');
-  else root.removeAttribute('data-ui');
+  root.setAttribute('data-ui', 'vyapar');
   root.setAttribute('data-brand', getBrand());
+  try {
+    localStorage.removeItem(UI_KEY);
+  } catch {
+    /* private window */
+  }
 }
 
 function write(key: string, value: string) {
@@ -63,9 +60,11 @@ function write(key: string, value: string) {
   listeners.forEach((fn) => fn());
 }
 
-export const setUiMode = (mode: UiMode) => write(UI_KEY, mode);
+export const setUiMode = (_mode?: string) => {
+  applyUiAttributes();
+};
 export const setBrand = (brand: Brand) => write(BRAND_KEY, brand);
 
-/** The current mode; components re-render when it is switched. */
-export const useUiMode = () => useSyncExternalStore(subscribe, getUiMode, buildDefault);
+/** Always returns `'vyapar'` (the only supported layout). */
+export const useUiMode = (): UiMode => 'vyapar';
 export const useBrand = () => useSyncExternalStore(subscribe, getBrand, () => 'ledgora' as Brand);

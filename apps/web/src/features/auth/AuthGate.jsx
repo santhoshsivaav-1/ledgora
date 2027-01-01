@@ -53,8 +53,15 @@ export default function AuthGate({ children }) {
       // Someone who signed up to join a team opens the invitation first: they are not choosing a plan or setting up
       // a business of their own. After accepting, the shared business is active and needs neither.
       const joining = window.location.pathname.startsWith('/accept-invite/');
-      // The owner of the service signing in at /admin goes straight to the subscriber list: no plan, setup or business screens.
-      if (who.platformAdmin && /^\/admin\/?$/.test(window.location.pathname)) setPhase('admin');
+      // Redirect legacy /admin URL to the dedicated /platform console.
+      if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
+        window.history.replaceState({}, '', '/platform');
+      }
+      const isPlatform = /^\/platform(?:\/|$)/.test(window.location.pathname);
+      if (isPlatform) {
+        if (who.platformAdmin) setPhase('admin');
+        else setPhase('platform-denied');
+      }
       else if (joining) setPhase('in');
       else if (owner && ent?.needsPlan) setPhase('plans');
       else if (!ob.complete) setPhase('onboarding');
@@ -130,11 +137,31 @@ export default function AuthGate({ children }) {
     );
   }
   if (phase === 'out') {
-    // The landing page is the front door at "/" (a plain visit, not a link carrying a reset or sign-in token); the sign-in,
-    // sign-up and forgot-password screens have their own addresses, and any other address someone was sent to asks them to sign in.
+    // Legacy /admin redirects to /platform.
+    if (/^\/admin(?:\/|$)/.test(window.location.pathname)) {
+      window.history.replaceState({}, '', '/platform');
+    }
+    // The landing page is the front door at "/" (a plain visit, not a link carrying a reset or sign-in token);
+    // /platform opens the dedicated operator sign-in screen; any other address asks visitors to sign in.
     const path = window.location.pathname.replace(/\/+$/, '') || '/';
     if (path === '/' && !window.location.search) return <Landing />;
     return <LoginScreen onSignedIn={refresh} />;
+  }
+  if (phase === 'platform-denied') {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card">
+          <h1 className="auth-title">Platform Console</h1>
+          <p className="auth-muted">
+            This account does not have platform operator access. Sign out and sign in with an authorized operator account.
+          </p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button type="button" className="btn btn-primary" onClick={signOut}>Sign out</button>
+            <button type="button" className="btn btn-secondary" onClick={() => { window.history.replaceState({}, '', '/'); refresh(); }}>Back to app</button>
+          </div>
+        </div>
+      </div>
+    );
   }
   if (phase === 'admin') {
     return (

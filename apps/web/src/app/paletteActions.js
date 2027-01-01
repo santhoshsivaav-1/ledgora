@@ -1,5 +1,4 @@
 import { SALES_PAGES } from '../features/sales/salesFlow';
-import { setUiMode } from './uiMode';
 
 // What the Ctrl+K palette offers (moved out of App.jsx unchanged, Vyapar parity P0-S2): actions, the classic
 // menu's screens, invoices, clients, products and Settings sections. Open Anything reuses it in the new shell.
@@ -39,7 +38,6 @@ export function buildPaletteActions({ navItems, handleNewInvoice, handleEditInvo
     run: () => setCurrentView('settings'),
   });
   acts.push({ label: 'Toggle dark mode', hint: '', category: 'action', run: toggleDark });
-  acts.push({ label: 'Try the new layout (beta)', hint: '', category: 'action', run: () => setUiMode('vyapar') });
   acts.push({
     label: 'Show keyboard shortcuts',
     hint: 'Ctrl+/',

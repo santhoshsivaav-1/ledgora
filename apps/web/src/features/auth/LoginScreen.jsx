@@ -132,8 +132,46 @@ export default function LoginScreen({ onSignedIn, initialMode }) {
     <button type="button" className="auth-link auth-back" onClick={() => { go('signin'); setNotice(''); setCodeSent(false); setUseBackup(false); }}><ArrowLeft size={14} /> Back to sign in</button>
   );
 
-  // /admin is the owner's own door: sign in only, no sign-up, and it opens the subscriber list.
-  const ownerLogin = here() === '/admin';
+  // /platform is the dedicated platform operator console door: sign in only, no merchant sign-up or phone login.
+  const ownerLogin = /^\/(platform|admin)(?:\/|$)/.test(here());
+  if (ownerLogin) {
+    return (
+      <div className="auth-shell">
+        <div className="auth-card glass-panel" style={{ maxWidth: 420, width: '100%' }}>
+          <div className="auth-brand auth-card-brand">Ledgora Platform</div>
+          {mode === 'signin' && (
+            <form onSubmit={signIn}>
+              <h1 className="auth-title">Platform sign-in</h1>
+              <p className="auth-muted">Authorized platform operators only.</p>
+              <Field f={f} set={set} id="email" label="Operator e-mail" type="email" autoComplete="email" autoFocus />
+              <Field f={f} set={set} id="password" label="Password" type="password" autoComplete="current-password" />
+              <Msg error={error} notice={notice} />
+              <button className="btn btn-primary auth-wide" disabled={busy}>{busy ? 'Signing in…' : 'Sign in to Platform'}</button>
+            </form>
+          )}
+          {mode === 'twofactor' && (
+            <form onSubmit={twoFactor}>
+              <h1 className="auth-title"><ShieldCheck size={20} /> Two-factor verification</h1>
+              <p className="auth-muted">{useBackup ? 'Enter one of your backup codes.' : 'Enter the 6-digit code from your authenticator app.'}</p>
+              <Field f={f} set={set} id="code" label={useBackup ? 'Backup code' : '6-digit code'} autoComplete="one-time-code" autoFocus />
+              <Msg error={error} notice={notice} />
+              <button className="btn btn-primary auth-wide" disabled={busy}>{busy ? 'Checking…' : 'Verify'}</button>
+              <button type="button" className="auth-link" onClick={() => setUseBackup((v) => !v)}>{useBackup ? 'Use authenticator code' : 'Use a backup code'}</button>
+              {back()}
+            </form>
+          )}
+          {mode === 'unverified' && (
+            <div>
+              <h1 className="auth-title">E-mail not confirmed</h1>
+              <p className="auth-muted">Confirm your operator e-mail address before signing in.</p>
+              <Msg error={error} notice={notice} />
+              {back()}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="auth-shell auth-split">
       <aside className="auth-hero" aria-label="About Ledgora">

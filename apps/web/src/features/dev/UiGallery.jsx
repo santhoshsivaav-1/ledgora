@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FileSpreadsheet, Barcode, Library, Pencil, Printer, Trash2, Users } from 'lucide-react';
 import { useTheme } from '../../app/providers';
-import { setBrand, setUiMode, useBrand, useUiMode } from '../../app/uiMode';
+import { setBrand, useBrand } from '../../app/uiMode';
 import PageHeader from '../../components/ui/PageHeader';
 import DataTable from '../../components/ui/DataTable';
 import { FilterBar, PeriodPicker, SearchInput, SummaryChips } from '../../components/ui/FilterBar';
@@ -75,7 +75,6 @@ function Section({ title, children }) {
 
 export default function UiGallery() {
   const { dark, toggle } = useTheme();
-  const mode = useUiMode();
   const brand = useBrand();
   const [text, setText] = useState('');
   const [money, setMoney] = useState(123456.5);
@@ -117,9 +116,6 @@ export default function UiGallery() {
             </button>
             <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setBrand(brand === 'vyapar' ? 'ledgora' : 'vyapar')}>
               Brand: {brand}
-            </button>
-            <button type="button" className="ui-btn ui-btn-secondary ui-btn-sm" onClick={() => setUiMode(mode === 'vyapar' ? 'classic' : 'vyapar')}>
-              Shell: {mode}
             </button>
           </>
         }

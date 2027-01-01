@@ -89,7 +89,16 @@ export default function InvoiceTypePanel({
                 <div className="form-group" style={{ marginBottom: '0.75rem' }}>
                   <label className="form-label">Currency</label>
                   <select className="form-input" value={invoiceOptions.currency}
-                    onChange={(e) => setInvoiceOptions(prev => ({ ...prev, currency: e.target.value }))}>
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      const rates = getAppSetting('mc.rates') || [];
+                      const saved = rates.find((r) => String(r.code || '').toUpperCase() === next.toUpperCase());
+                      setInvoiceOptions(prev => ({
+                        ...prev,
+                        currency: next,
+                        exchangeRate: next === 'INR' ? '' : (saved?.rate ? String(saved.rate) : prev.exchangeRate),
+                      }));
+                    }}>
                     {/* Deduped currencies pulled from the region-filtered country list. */}
                     {Array.from(new Map(getCountriesForRegion(getRegionMode()).map(c => [c.currency, c])).values()).map(c => (
                       <option key={c.currency} value={c.currency}>{c.currency} ({c.currencySymbol === c.currency ? c.name : c.currencySymbol})</option>
